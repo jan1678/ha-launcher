@@ -46,7 +46,9 @@ import kotlinx.coroutines.withContext
 fun WidgetCell(
     widgets: Widgets,
     entry: Card.Widget,
+    widgetId: Int?,
     edit: Boolean,
+    onSetup: () -> Unit,
     dragModifier: Modifier,
     onChange: (Card) -> Unit,
     onShift: (Int) -> Unit,
@@ -54,20 +56,31 @@ fun WidgetCell(
 ) {
     val ha = LocalHaColors.current
     val context = LocalContext.current
-    val info = remember(entry.widgetId) { widgets.manager.getAppWidgetInfo(entry.widgetId) }
+    val info = remember(widgetId, entry.provider) { widgets.boundInfo(entry, widgetId) }
 
     HaCard(Modifier.editOutline(edit)) {
         BoxWithConstraints(Modifier.fillMaxSize().clip(CardShape)) {
             val width = maxWidth.value
             val height = maxHeight.value
-            if (info == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Widget nicht verfügbar", color = ha.secondaryText, fontSize = 12.sp)
+            if (info == null || widgetId == null) {
+                // Aus der Konfiguration bekannt, aber auf diesem Gerät noch nicht eingerichtet.
+                val provider = remember(entry.provider) { widgets.provider(entry) }
+                Column(
+                    Modifier.fillMaxSize().clickable(enabled = provider != null, onClick = onSetup),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    MdiIcon("widgets-outline", tint = if (provider != null) ha.primary else ha.secondaryText)
+                    Text(
+                        if (provider != null) "${provider.loadLabel(context.packageManager)} einrichten"
+                        else "Widget-App nicht installiert: ${entry.provider.substringBefore('/')}",
+                        color = ha.secondaryText, fontSize = 12.sp,
+                    )
                 }
             } else {
-                key(entry.widgetId) {
+                key(widgetId) {
                     AndroidView(
-                        factory = { widgets.host.createView(context, entry.widgetId, info) },
+                        factory = { widgets.host.createView(context, widgetId, info) },
                         update = { view: AppWidgetHostView -> widgets.resize(view, width, height) },
                         modifier = Modifier.fillMaxSize(),
                     )

@@ -53,6 +53,8 @@ class DashboardActions(
     val editSection: (Section) -> Unit,
     val addSection: () -> Unit,
     val requestHome: () -> Unit,
+    val setupWidget: (Card.Widget) -> Unit,
+    val openSettings: () -> Unit,
 )
 
 private class DragState {
@@ -80,7 +82,9 @@ fun DashboardView(
     apps: Map<String, AppEntry>,
     repository: AppRepository,
     widgets: Widgets,
+    widgetIds: Map<String, Int>,
     notifications: Notifications,
+    notice: String?,
     edit: Boolean,
     showHomeHint: Boolean,
     actions: DashboardActions,
@@ -100,6 +104,14 @@ fun DashboardView(
                 }
             }
         }
+        if (notice != null) item {
+            HaCard(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(notice, color = ha.accent)
+                    OutlineButton("cog", "Zu den Einstellungen", actions.openSettings)
+                }
+            }
+        }
         items(view.sections, key = { it.id }) { section ->
             val holdsDragged = section.cards.any { it.id == drag.card }
             Column(Modifier.zIndex(if (holdsDragged) 1f else 0f).padding(bottom = 20.dp)) {
@@ -111,10 +123,10 @@ fun DashboardView(
                         if (edit) MdiButton("pencil", "Abschnitt ${section.title} bearbeiten", { actions.editSection(section) }, ha.primary)
                     }
                 }
-                SectionGrid(section.cards.map(::span), Modifier.fillMaxWidth()) {
+                SectionGrid(section.cards.map { span(it, layout.settings.iconsPerRow) }, layout.settings.rowHeight, Modifier.fillMaxWidth()) {
                     section.cards.forEach { card ->
                         key(card.id) {
-                            CardSlot(card, layout, apps, repository, widgets, notifications, edit, drag, actions)
+                            CardSlot(card, layout, apps, repository, widgets, widgetIds[card.id], notifications, edit, drag, actions)
                         }
                     }
                 }
@@ -125,7 +137,7 @@ fun DashboardView(
     }
 }
 
-private fun span(card: Card): Span {
+private fun span(card: Card, iconsPerRow: Int): Span {
     val style = when (card) {
         is Card.App -> card.style
         is Card.Folder -> card.style
@@ -133,7 +145,7 @@ private fun span(card: Card): Span {
         is Card.Widget -> return Span(card.columns, card.rows)
         is Card.Latest -> return Span(12, 3)
     }
-    return if (style == CardStyle.ICON) Span(3, 2) else Span(6, 1)
+    return if (style == CardStyle.ICON) Span(12 / iconsPerRow, 2) else Span(6, 1)
 }
 
 @Composable
@@ -143,6 +155,7 @@ private fun CardSlot(
     apps: Map<String, AppEntry>,
     repository: AppRepository,
     widgets: Widgets,
+    widgetId: Int?,
     notifications: Notifications,
     edit: Boolean,
     drag: DragState,
@@ -178,13 +191,13 @@ private fun CardSlot(
             },
     ) {
         if (card is Card.Widget) {
-            WidgetCell(widgets, card, edit, dragModifier, actions.change, { actions.shift(card, it) }, { actions.remove(card) })
+            WidgetCell(widgets, card, widgetId, edit, { actions.setupWidget(card) }, dragModifier, actions.change, { actions.shift(card, it) }, { actions.remove(card) })
         } else {
             val click = if (edit) Modifier else Modifier.clip(CardShape)
                 .combinedClickable(onClick = { actions.open(card) }, onLongClick = { actions.menu(card) })
             Box(Modifier.fillMaxSize().then(click)) {
                 if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
-                else CardContent(card, layout, apps, repository, notifications.badges, edit)
+                else CardContent(card, layout, apps, repository, if (layout.settings.badges) notifications.badges else emptyMap(), edit)
             }
             if (edit) {
                 // Eine Schicht darüber übernimmt Antippen und Ziehen.
@@ -249,7 +262,7 @@ private fun CardContent(
 }
 
 /** Name und Bild einer App, mit den eigenen Anpassungen. */
-fun LayoutData.label(app: AppEntry): String = names[app.key] ?: app.label
+fun LayoutData.label(app: AppEntry): String = appConfig(app.refs).name ?: app.label
 
 fun LayoutData.image(app: AppEntry): CardImage =
-    icons[app.key]?.let { CardImage(mdi = it) } ?: CardImage(app.icon)
+    appConfig(app.refs).icon?.let { CardImage(mdi = it) } ?: CardImage(app.icon)

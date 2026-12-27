@@ -2,58 +2,110 @@ package de.halauncher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayoutFileTest {
     private val cards = listOf(
-        Card.App("a", "a.pkg/.Main#0", CardStyle.TILE),
+        Card.App("a", "a.pkg"),
         Card.Folder("f", "Medien: \"laut\" #1", "folder-play", listOf("b.pkg/b.Other\$Inner#10")),
         Card.Shortcut("s", "c.pkg", "neu", 0, "Neue Nachricht"),
-        Card.Widget("w", 7, 12, 3),
+        Card.Widget("w", "d.pkg/.Widget", 12, 3),
         Card.Latest("n"),
     )
     private val layout = LayoutData(
         pages = listOf(
             Page("p", "Zuhause", "home", listOf(ViewDef("v", "Start", listOf(Section("x", "Eins", "star", cards), Section("y", "Zwei"))))),
         ),
-        hidden = setOf("d.pkg/.Main#0"),
-        names = mapOf("a.pkg/.Main#0" to "Ä: {Test}"),
-        icons = mapOf("a.pkg/.Main#0" to "star"),
+        apps = mapOf("a.pkg" to AppConfig("Ä: {Test}", "star", true)),
+        settings = Settings(theme = ThemeMode.DARK, primaryColor = "#ff0000", startPage = "p", iconsPerRow = 3, showUser = false),
     )
 
+    private fun read(text: String) = LayoutFile.decode(text.trimIndent()).layout
+
+    private fun errorOf(text: String) = assertThrows(ConfigError::class.java) { read(text) }.message!!
+
     @Test
-    fun roundTripKeepsEverything() {
-        assertEquals(layout, LayoutFile.decode(LayoutFile.encode(layout)))
+    fun encodedTextDecodesToTheSameText() {
+        val text = LayoutFile.encode(layout)
+        val again = LayoutFile.decode(text).layout
+        assertEquals(text, LayoutFile.encode(again))
+        assertEquals(layout.apps, again.apps)
+        assertEquals(layout.settings, again.settings)
+        assertEquals("w", again.cards.filterIsInstance<Card.Widget>().single().id)
+        assertEquals(again, LayoutFile.decode(text).layout)
     }
 
     @Test
-    fun emptyMapsAreWrittenWithoutAliases() {
-        val text = LayoutFile.encode(LayoutData.default())
-        assertEquals(false, "&id" in text)
+    fun handWrittenMinimalFileWithShortForm() {
+        val data = read(
+            """
+            version: 3
+            pages:
+              - title: Start
+                views:
+                  - title: Eins
+                    sections:
+                      - title: Apps
+                        cards:
+                          - com.whatsapp   # Kommentar
+                          - type: widget
+                            provider: a/.B
+            """,
+        )
+        assertEquals("com.whatsapp", data.cards.filterIsInstance<Card.App>().single().app)
+        assertEquals(12, data.cards.filterIsInstance<Card.Widget>().single().columns)
     }
 
     @Test
-    fun migratesVersionOneWithAppsAndWidgets() {
+    fun errorsNameTheLine() {
+        val unknown = errorOf("version: 3\npages:\n  - title: A\n    veiws: []")
+        assertTrue(unknown, unknown.startsWith("Zeile 4") && "veiws" in unknown)
+        val syntax = errorOf("version: 3\npages: [")
+        assertTrue(syntax, syntax.startsWith("Zeile"))
+        val colour = errorOf("version: 3\nsettings:\n  primary_color: blau\npages:\n  - title: A\n    views:\n      - title: B")
+        assertTrue(colour, colour.startsWith("Zeile 3"))
+    }
+
+    @Test
+    fun emptyAndIncompleteFilesAreRejected() {
+        errorOf("")
+        errorOf("version: 3")
+        errorOf("version: 3\npages: []")
+        errorOf("version: 3\npages:\n  - title: A\n    views: []")
+    }
+
+    @Test
+    fun migratesVersionTwoWithWidgetsAndAppSettings() {
         val old = """
-            version: 1
-            views:
-              zuhause/start:
-                - "a.pkg/.Main#0"
-              arbeit/buero:
-            widgets:
-              zuhause/start:
-                - {id: 7, columns: 12, rows: 3}
+            version: 2
+            pages:
+            - id: p
+              title: Zuhause
+              icon: home
+              views:
+              - id: start
+                title: Start
+                sections:
+                - id: s
+                  title: Widgets
+                  icon: star
+                  cards:
+                  - {type: widget, id: k1, widget_id: 44, columns: 12, rows: 4}
+                  - {type: app, id: k2, app: 'com.whatsapp/.Main#0', style: icon}
+            hidden: ['x/.Y#0']
+            names: {}
+            icons: {}
         """.trimIndent()
-        val migrated = LayoutFile.decode(old)
-        assertEquals(listOf("Start", "Medien", "Unterwegs", "Büro"), migrated.views.map { it.title })
-        assertEquals(setOf(7), migrated.widgetIds)
-        assertEquals("a.pkg/.Main#0", migrated.cards.filterIsInstance<Card.App>().single().app)
-    }
-
-    @Test
-    fun damagedFileIsRejected() {
-        assertThrows(Exception::class.java) { LayoutFile.decode("version: 2\npages: [") }
-        assertThrows(Exception::class.java) { LayoutFile.decode("") }
+        val result = LayoutFile.decode(
+            old,
+            widgetProvider = { if (it == 44) "a/.Widget" else null },
+            appRef = { it.substringBefore("/.Y") },
+        )
+        assertEquals(mapOf("k1" to 44), result.widgetIds)
+        assertEquals("a/.Widget", result.layout.cards.filterIsInstance<Card.Widget>().single().provider)
+        assertEquals("com.whatsapp/.Main", result.layout.cards.filterIsInstance<Card.App>().single().app)
+        assertTrue(result.layout.apps.getValue("x").hidden)
     }
 
     @Test
@@ -69,5 +121,14 @@ class LayoutFileTest {
     @Test
     fun lastPageAndViewCannotBeRemoved() {
         assertEquals(layout, layout.removePage("p").removeView("v"))
+    }
+
+    @Test
+    fun appSettingsAreFoundUnderAnySpelling() {
+        val refs = appRefs("a.pkg", "a.pkg/.Main", 0, onlyActivity = false)
+        assertEquals("a.pkg/.Main", refs.first())
+        assertTrue(layout.appConfig(refs).hidden)
+        val changed = layout.updateApp(refs) { it.copy(hidden = false) }
+        assertEquals(setOf("a.pkg/.Main"), changed.apps.keys)
     }
 }

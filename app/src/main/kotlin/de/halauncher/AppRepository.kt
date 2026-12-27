@@ -1,5 +1,6 @@
 package de.halauncher
 
+import android.os.Process
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -38,7 +39,11 @@ class AppEntry(
     val user: UserHandle,
     val icon: ImageBitmap,
     val isSystem: Boolean,
-)
+    /** Schreibweisen in der Konfiguration, die bevorzugte zuerst. */
+    val refs: List<String>,
+) {
+    val ref get() = refs.first()
+}
 
 /** Installierte Apps aller sichtbaren Profile, bleibt bei Installationen aktuell. */
 class AppRepository(private val context: Context) {
@@ -66,15 +71,33 @@ class AppRepository(private val context: Context) {
         reload()
     }
 
+    /** Kürzt eine ältere Angabe „paket/.Activity“ auf den Paketnamen, wenn er eindeutig ist. */
+    fun currentRef(ref: String): String {
+        val component = ComponentName.unflattenFromString(ref.substringBefore('#')) ?: return ref
+        val serial = ref.substringAfter('#', "")
+        val users = context.getSystemService(UserManager::class.java)
+        val user = if (serial.isEmpty()) Process.myUserHandle() else {
+            serial.toLongOrNull()?.let(users::getUserForSerialNumber) ?: return ref
+        }
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        if (launcherApps.getActivityList(component.packageName, user).size != 1) return ref
+        return component.packageName + if (serial.isEmpty()) "" else "#$serial"
+    }
+
+    /** Findet die App zu jeder Schreibweise, die in der Konfiguration stehen kann. */
+    fun index(list: List<AppEntry>): Map<String, AppEntry> =
+        HashMap<String, AppEntry>().apply { list.forEach { app -> app.refs.forEach { putIfAbsent(it, app) } } }
+
     fun reload() {
         loading?.cancel()
         loading = scope.launch {
             val result = withContext(Dispatchers.Default) {
                 launcherApps.profiles.flatMap { user ->
                     val serial = userManager.getSerialNumberForUser(user)
-                    launcherApps.getActivityList(null, user)
+                    val activities = launcherApps.getActivityList(null, user)
                         .filter { it.componentName.packageName != context.packageName }
-                        .map { ensureActive(); entry(it, serial) }
+                    val perPackage = activities.groupingBy { it.componentName.packageName }.eachCount()
+                    activities.map { ensureActive(); entry(it, serial, perPackage[it.componentName.packageName] == 1) }
                 }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
             }
             apps = result
@@ -82,7 +105,7 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    private fun entry(info: LauncherActivityInfo, userSerial: Long): AppEntry {
+    private fun entry(info: LauncherActivityInfo, userSerial: Long, onlyActivity: Boolean): AppEntry {
         return AppEntry(
             key = "${info.componentName.flattenToShortString()}#$userSerial",
             label = info.label.toString(),
@@ -90,6 +113,9 @@ class AppRepository(private val context: Context) {
             user = info.user,
             icon = toBitmap(info.getBadgedIcon(0)),
             isSystem = info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            refs = appRefs(
+                info.componentName.packageName, info.componentName.flattenToShortString(), userSerial, onlyActivity,
+            ),
         )
     }
 
@@ -188,7 +214,7 @@ class AppRepository(private val context: Context) {
         )
         return intents.mapNotNull { intent ->
             val packageName = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
-            apps.firstOrNull { it.component.packageName == packageName }?.key
+            apps.firstOrNull { it.component.packageName == packageName }?.ref
         }.distinct()
     }
 

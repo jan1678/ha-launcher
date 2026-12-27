@@ -5,6 +5,10 @@ import java.util.UUID
 /** Darstellung einer App oder eines Ordners: Icon mit Name darunter oder HA-Kachel. */
 enum class CardStyle { ICON, TILE }
 
+enum class ThemeMode(val label: String, val yaml: String) {
+    SYSTEM("System", "auto"), LIGHT("Hell", "light"), DARK("Dunkel", "dark")
+}
+
 sealed interface Card {
     val id: String
 
@@ -27,7 +31,17 @@ sealed interface Card {
         val style: CardStyle = CardStyle.TILE,
     ) : Card
 
-    data class Widget(override val id: String, val widgetId: Int, val columns: Int, val rows: Int) : Card
+    /**
+     * Nennt nur den Widget-Typ. Welche Android-Widget-Nummer dahintersteht, ist gerätespezifisch
+     * und steht deshalb nicht in der Konfiguration.
+     */
+    data class Widget(
+        override val id: String,
+        val provider: String,
+        val columns: Int,
+        val rows: Int,
+        val user: Long = 0,
+    ) : Card
 
     /** Die neuesten Benachrichtigungen. */
     data class Latest(override val id: String) : Card
@@ -36,6 +50,29 @@ sealed interface Card {
 data class Section(val id: String, val title: String, val icon: String = "star", val cards: List<Card> = emptyList())
 data class ViewDef(val id: String, val title: String, val sections: List<Section> = emptyList())
 data class Page(val id: String, val title: String, val icon: String, val views: List<ViewDef>)
+
+/** Alles, was sich in der Konfiguration unter „settings“ einstellen lässt. */
+data class Settings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val title: String = "HA Launcher",
+    val userName: String = "Benutzer",
+    val primaryColor: String? = null,
+    val accentColor: String? = null,
+    val startPage: String? = null,
+    val iconsPerRow: Int = 4,
+    val rowHeight: Int = 56,
+    val badges: Boolean = true,
+    val swipeUpSearch: Boolean = true,
+    val swipeRightSidebar: Boolean = true,
+    val showApps: Boolean = true,
+    val showNotifications: Boolean = true,
+    val showUser: Boolean = true,
+    val showAddPage: Boolean = true,
+    val autoSync: Boolean = true,
+)
+
+/** Eigene Anpassungen einer App. */
+data class AppConfig(val name: String? = null, val icon: String? = null, val hidden: Boolean = false)
 
 fun newId(): String = UUID.randomUUID().toString().take(8)
 
@@ -47,17 +84,35 @@ fun <T> List<T>.shifted(item: T, by: Int): List<T> {
     return toMutableList().apply { add(to, removeAt(from)) }
 }
 
-/** Der gesamte Inhalt der layout.yaml. Alle Änderungen liefern eine neue Kopie. */
+/**
+ * Schreibweisen, unter denen eine App in der Konfiguration stehen kann. Die erste wird beim
+ * Speichern verwendet: der Paketname, wenn er eindeutig ist, sonst Paket und Activity.
+ */
+fun appRefs(packageName: String, component: String, user: Long, onlyActivity: Boolean): List<String> {
+    val suffix = if (user == 0L) "" else "#$user"
+    val both = listOf(packageName + suffix, component + suffix)
+    return if (onlyActivity) both else both.reversed()
+}
+
+/** Der gesamte Inhalt der Konfigurationsdatei. Alle Änderungen liefern eine neue Kopie. */
 data class LayoutData(
     val pages: List<Page>,
-    val hidden: Set<String> = emptySet(),
-    val names: Map<String, String> = emptyMap(),
-    val icons: Map<String, String> = emptyMap(),
+    val apps: Map<String, AppConfig> = emptyMap(),
+    val settings: Settings = Settings(),
 ) {
     val views get() = pages.flatMap { it.views }
     val sections get() = views.flatMap { it.sections }
     val cards get() = sections.flatMap { it.cards }
-    val widgetIds get() = cards.filterIsInstance<Card.Widget>().map { it.widgetId }.toSet()
+    val widgetCardIds get() = cards.filterIsInstance<Card.Widget>().map { it.id }.toSet()
+    val startPage get() = pages.firstOrNull { it.id == settings.startPage } ?: pages.first()
+
+    fun appConfig(refs: List<String>): AppConfig = refs.firstNotNullOfOrNull { apps[it] } ?: AppConfig()
+
+    fun updateApp(refs: List<String>, change: (AppConfig) -> AppConfig): LayoutData {
+        val config = change(appConfig(refs))
+        val rest = apps - refs.toSet()
+        return copy(apps = if (config == AppConfig()) rest else rest + (refs.first() to config))
+    }
 
     fun mapPages(change: (Page) -> Page) = copy(pages = pages.map(change))
     fun mapViews(change: (ViewDef) -> ViewDef) = mapPages { it.copy(views = it.views.map(change)) }
@@ -104,8 +159,6 @@ data class LayoutData(
     }
 
     fun removePage(id: String) = if (pages.size > 1) copy(pages = pages.filterNot { it.id == id }) else this
-
-    fun rename(app: String, name: String) = copy(names = if (name.isBlank()) names - app else names + (app to name.trim()))
 
     companion object {
         fun default(favorites: List<String> = emptyList()) = LayoutData(

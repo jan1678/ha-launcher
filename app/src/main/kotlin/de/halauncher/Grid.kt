@@ -10,12 +10,12 @@ private const val COLUMNS = 12
 
 data class Span(val columns: Int, val rows: Int)
 
-/** Raster wie in der HA-Sections-Ansicht: 12 Spalten, 56 dp Zeilenhöhe, 8 dp Abstand. */
+/** Raster wie in der HA-Sections-Ansicht: 12 Spalten, einstellbare Zeilenhöhe, 8 dp Abstand. */
 @Composable
-fun SectionGrid(spans: List<Span>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun SectionGrid(spans: List<Span>, rowHeightDp: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val gap = 8.dp.roundToPx()
-        val rowHeight = 56.dp.roundToPx()
+        val rowHeight = rowHeightDp.dp.roundToPx()
         val cell = (constraints.maxWidth - gap * (COLUMNS - 1)) / COLUMNS.toFloat()
         fun x(column: Int) = (column * (cell + gap)).toInt()
 

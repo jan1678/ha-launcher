@@ -43,8 +43,11 @@ private val Dark = Light.copy(
 val LocalHaColors = staticCompositionLocalOf { Light }
 
 @Composable
-fun HaTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val ha = if (dark) Dark else Light
+fun HaTheme(dark: Boolean, primary: String?, accent: String?, content: @Composable () -> Unit) {
+    fun parse(hex: String?, fallback: Color) =
+        hex?.let { Color(0xFF000000 or it.removePrefix("#").toLong(16)) } ?: fallback
+    val base0 = if (dark) Dark else Light
+    val ha = base0.copy(primary = parse(primary, base0.primary), accent = parse(accent, base0.accent))
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = ha.primary,

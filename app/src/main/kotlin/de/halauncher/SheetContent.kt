@@ -31,7 +31,7 @@ class SheetEnvironment(
 fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
     val data = env.store.data
     val apps = env.repository.apps
-    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val byKey = remember(apps) { env.repository.index(apps) }
     fun change(edit: (LayoutData) -> LayoutData) = env.store.update(edit)
     fun close() = env.show(null)
 
@@ -61,24 +61,27 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 SheetAction("information-outline", "App-Info") { close(); env.repository.showInfo(app) }
                 SheetAction("view-dashboard-edit", "Auf eine Ansicht legen") {
                     chooseSection(name) { section ->
-                        change { it.addCard(section, Card.App(newId(), app.key)) }
+                        change { it.addCard(section, Card.App(newId(), app.ref)) }
                         env.hint("$name hinzugefügt")
                     }
                 }
                 SheetAction("pencil", "Umbenennen") {
                     close()
-                    env.ask(Dialog.Name("App umbenennen (leer = Originalname)", name) { text -> change { it.rename(app.key, text) } })
+                    env.ask(Dialog.Name("App umbenennen (leer = Originalname)", name) { text ->
+                        change { it.updateApp(app.refs) { c -> c.copy(name = text.takeIf { t -> t.isNotBlank() && t != app.label }) } }
+                    })
                 }
                 SheetAction("emoticon-outline", "Symbol ändern") {
-                    env.show(Sheet.PickIcon { icon -> change { it.copy(icons = it.icons + (app.key to icon)) } })
+                    env.show(Sheet.PickIcon { icon -> change { it.updateApp(app.refs) { c -> c.copy(icon = icon) } } })
                 }
-                if (app.key in data.icons) {
-                    SheetAction("restore", "Original-Symbol") { close(); change { it.copy(icons = it.icons - app.key) } }
+                val config = data.appConfig(app.refs)
+                if (config.icon != null) {
+                    SheetAction("restore", "Original-Symbol") { close(); change { it.updateApp(app.refs) { c -> c.copy(icon = null) } } }
                 }
-                val hidden = app.key in data.hidden
+                val hidden = config.hidden
                 SheetAction(if (hidden) "eye-outline" else "eye-off-outline", if (hidden) "Einblenden" else "Ausblenden") {
                     close()
-                    change { it.copy(hidden = if (hidden) it.hidden - app.key else it.hidden + app.key) }
+                    change { it.updateApp(app.refs) { c -> c.copy(hidden = !hidden) } }
                     if (!hidden) env.hint("Ausgeblendet. Wieder einblenden in den Einstellungen.")
                 }
                 sheet.cardId?.let { cardId ->
@@ -150,7 +153,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                             badge = env.badges[app.owner()] ?: 0,
                             modifier = Modifier.height(104.dp).clip(CardShape).combinedClickable(
                                 onClick = { close(); env.repository.launch(app) },
-                                onLongClick = { env.show(Sheet.AppMenu(app.key, null)) },
+                                onLongClick = { env.show(Sheet.AppMenu(app.ref, null)) },
                             ),
                         )
                     }
@@ -160,8 +163,9 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
 
         is Sheet.FolderApps -> {
             val folder = data.card(sheet.cardId) as? Card.Folder ?: return
-            AppPicker(apps, data, folder.apps) { app ->
-                val selected = if (app.key in folder.apps) folder.apps - app.key else folder.apps + app.key
+            val chosen = folder.apps.mapNotNull { byKey[it]?.key }.toSet()
+            AppPicker(apps, data, chosen) { app ->
+                val selected = if (app.key in chosen) folder.apps.filterNot { byKey[it]?.key == app.key } else folder.apps + app.ref
                 change { it.updateCard(folder.copy(apps = selected)) }
             }
         }
@@ -188,7 +192,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             )
         }
 
-        is Sheet.PickApp -> AppPicker(apps, data) { app -> close(); change { it.addCard(sheet.sectionId, Card.App(newId(), app.key)) } }
+        is Sheet.PickApp -> AppPicker(apps, data) { app -> close(); change { it.addCard(sheet.sectionId, Card.App(newId(), app.ref)) } }
 
         is Sheet.PickWidget -> WidgetPicker(env.widgets) { close(); env.addWidget(sheet.sectionId, it.info) }
 

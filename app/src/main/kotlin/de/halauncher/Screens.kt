@@ -1,9 +1,7 @@
 package de.halauncher
 
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,15 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -31,23 +30,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val ScreenPadding = PaddingValues(12.dp)
 
 private fun List<AppEntry>.matching(query: String, layout: LayoutData) =
-    filter { it.key !in layout.hidden && layout.label(it).contains(query.trim(), ignoreCase = true) }
+    filter { !layout.appConfig(it.refs).hidden && layout.label(it).contains(query.trim(), ignoreCase = true) }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { layout.label(it) })
 
 @Composable
@@ -66,7 +69,15 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, count: Int, on
 }
 
 @Composable
-fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, badges: Map<String, Int>, focusSearch: Boolean, onApp: (AppEntry) -> Unit, onAppLong: (AppEntry) -> Unit, onStore: () -> Unit) {
+fun AppsScreen(
+    apps: List<AppEntry>,
+    layout: LayoutData,
+    badges: Map<String, Int>,
+    focusSearch: Boolean,
+    onApp: (AppEntry) -> Unit,
+    onAppLong: (AppEntry) -> Unit,
+    onStore: () -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusSearch) { if (focusSearch) focus.requestFocus() }
@@ -76,7 +87,7 @@ fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, badges: Map<String, Int
         // Eingabetaste startet den ersten Treffer.
         SearchField(query, { query = it }, apps.size, { if (query.isNotBlank()) shown.firstOrNull()?.let(onApp) },
             Modifier.padding(top = 12.dp).focusRequester(focus))
-        LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(layout.settings.iconsPerRow), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(shown, key = { it.key }) { app ->
                 IconCell(
                     layout.image(app), layout.label(app),
@@ -94,7 +105,7 @@ fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, badges: Map<String, Int
 }
 
 @Composable
-fun AppPicker(apps: List<AppEntry>, layout: LayoutData, selected: List<String>? = null, onPick: (AppEntry) -> Unit) {
+fun AppPicker(apps: List<AppEntry>, layout: LayoutData, selected: Set<String>? = null, onPick: (AppEntry) -> Unit) {
     var query by remember { mutableStateOf("") }
     val shown = apps.matching(query, layout)
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
@@ -113,61 +124,125 @@ fun AppPicker(apps: List<AppEntry>, layout: LayoutData, selected: List<String>? 
 }
 
 @Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    HaCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, fontSize = 18.sp, color = LocalHaColors.current.text)
+            content()
+        }
+    }
+}
+
+/** Was die Einstellungsseite auslösen kann. */
+class SettingsActions(
+    val theme: (ThemeMode) -> Unit,
+    val requestHome: () -> Unit,
+    val androidSettings: (String) -> Unit,
+    val unhide: (AppEntry) -> Unit,
+    val openFile: () -> Unit,
+    val createFile: () -> Unit,
+    val editConfig: () -> Unit,
+)
+
+@Composable
 fun SettingsScreen(
-    mode: ThemeMode,
-    onModeChange: (ThemeMode) -> Unit,
-    isDefaultHome: Boolean,
-    onRequestHome: () -> Unit,
-    onAndroidSettings: (String) -> Unit,
-    apps: List<AppEntry>,
     layout: LayoutData,
-    onUnhide: (String) -> Unit,
+    apps: List<AppEntry>,
+    sync: ConfigSync,
+    isDefaultHome: Boolean,
+    actions: SettingsActions,
 ) {
     val ha = LocalHaColors.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            HaCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("Darstellung", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 18.sp, color = ha.text)
-                    ThemeMode.entries.forEach {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onModeChange(it) }.padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = it == mode, onClick = { onModeChange(it) })
-                            Text(it.label, color = ha.text)
-                        }
+            SettingsCard("Konfigurationsdatei") {
+                val name = sync.fileName
+                if (name == null) {
+                    Text("Nur auf diesem Gerät gespeichert.", color = ha.secondaryText)
+                    OutlineButton("file-find-outline", "Vorhandene Datei in Drive wählen", actions.openFile)
+                    OutlineButton("file-plus-outline", "Neue Datei in Drive anlegen", actions.createFile)
+                } else {
+                    Text(name, color = ha.text)
+                    Text(sync.status, color = ha.secondaryText, fontSize = 12.sp)
+                    sync.error?.let { Text(it, color = ha.accent) }
+                    if (sync.conflict) {
+                        Text("Handy und Drive unterscheiden sich. Welche Fassung gilt?", color = ha.accent)
+                        OutlineButton("cloud-download-outline", "Fassung aus Drive übernehmen") { sync.takeRemote() }
+                        OutlineButton("cloud-upload-outline", "Fassung vom Handy nach Drive") { sync.takeLocal() }
+                    } else {
+                        OutlineButton("sync", "Jetzt abgleichen") { sync.sync() }
+                        OutlineButton("cloud-download-outline", "Aus Drive laden") { sync.takeRemote() }
+                        OutlineButton("cloud-upload-outline", "Nach Drive speichern") { sync.takeLocal() }
                     }
+                    TextButton({ sync.unlink() }) { Text("Verbindung zur Datei lösen") }
                 }
+                OutlineButton("code-braces", "Als YAML bearbeiten", actions.editConfig)
             }
         }
         item {
-            HaCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("System", fontSize = 18.sp, color = ha.text)
-                    if (isDefaultHome) {
-                        OutlineButton("home-switch", "Anderen Startbildschirm wählen") { onAndroidSettings(Settings.ACTION_HOME_SETTINGS) }
-                    } else {
-                        OutlineButton("home-switch", "Als Startbildschirm festlegen", onRequestHome)
+            SettingsCard("Darstellung") {
+                ThemeMode.entries.forEach {
+                    Row(Modifier.fillMaxWidth().clickable { actions.theme(it) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = it == layout.settings.theme, onClick = { actions.theme(it) })
+                        Text(it.label, color = ha.text)
                     }
-                    OutlineButton("cog", "Android-Einstellungen") { onAndroidSettings(Settings.ACTION_SETTINGS) }
+                }
+                Text("Farben, Raster, Gesten und Seitenleiste stellst du in der YAML ein.", color = ha.secondaryText, fontSize = 12.sp)
+            }
+        }
+        item {
+            SettingsCard("System") {
+                if (isDefaultHome) {
+                    OutlineButton("home-switch", "Anderen Startbildschirm wählen") {
+                        actions.androidSettings(AndroidSettings.ACTION_HOME_SETTINGS)
+                    }
+                } else {
+                    OutlineButton("home-switch", "Als Startbildschirm festlegen", actions.requestHome)
+                }
+                OutlineButton("cog", "Android-Einstellungen") { actions.androidSettings(AndroidSettings.ACTION_SETTINGS) }
+            }
+        }
+        val hidden = apps.filter { layout.appConfig(it.refs).hidden }
+        if (hidden.isNotEmpty()) item {
+            SettingsCard("Ausgeblendete Apps") {
+                hidden.forEach { app ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CardIcon(layout.image(app), 32.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(layout.label(app), Modifier.weight(1f), color = ha.text)
+                        TextButton({ actions.unhide(app) }) { Text("Einblenden") }
+                    }
                 }
             }
         }
-        val hidden = apps.filter { it.key in layout.hidden }
-        if (hidden.isNotEmpty()) item {
-            HaCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Ausgeblendete Apps", fontSize = 18.sp, color = ha.text)
-                    hidden.forEach { app ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CardIcon(layout.image(app), 32.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(layout.label(app), Modifier.weight(1f), color = ha.text)
-                            TextButton({ onUnhide(app.key) }) { Text("Einblenden") }
-                        }
-                    }
-                }
+    }
+}
+
+/** Die Konfiguration als Text, wie der YAML-Editor in Home Assistant. */
+@Composable
+fun ConfigEditor(store: LayoutStore, onSaved: () -> Unit) {
+    val ha = LocalHaColors.current
+    var text by rememberSaveable { mutableStateOf(store.text) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().imePadding().padding(12.dp)) {
+        error?.let { Text(it, color = ha.accent, modifier = Modifier.padding(bottom = 8.dp)) }
+        HaCard(Modifier.fillMaxWidth().weight(1f)) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = ha.text),
+                cursorBrush = SolidColor(ha.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+            )
+        }
+        OutlineButton("content-save-outline", "Prüfen und übernehmen") {
+            try {
+                store.replace(text)
+                onSaved()
+            } catch (e: ConfigError) {
+                error = e.message
             }
         }
     }

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import android.os.UserManager
@@ -40,13 +41,32 @@ class Widgets(private val context: Context) {
             .sortedWith(compareBy({ it.appName.lowercase() }, { it.label.lowercase() }))
     }
 
+    /** Der installierte Widget-Typ zu einer Angabe aus der Konfiguration. */
+    fun provider(card: Card.Widget): AppWidgetProviderInfo? {
+        val users = context.getSystemService(UserManager::class.java)
+        val user = users.getUserForSerialNumber(card.user) ?: return null
+        val component = ComponentName.unflattenFromString(card.provider) ?: return null
+        return manager.getInstalledProvidersForProfile(user).firstOrNull { it.provider == component }
+    }
+
+    fun userSerial(info: AppWidgetProviderInfo): Long =
+        context.getSystemService(UserManager::class.java).getSerialNumberForUser(info.profile)
+
+    /** Die Android-Widget-Nummer der Karte, falls sie auf diesem Gerät eingerichtet ist. */
+    fun boundInfo(card: Card.Widget, widgetId: Int?): AppWidgetProviderInfo? {
+        val info = widgetId?.let(manager::getAppWidgetInfo) ?: return null
+        return info.takeIf { it.provider == ComponentName.unflattenFromString(card.provider) }
+    }
+
     /** Startgröße im Raster, abgeleitet aus der Mindestgröße des Widgets. */
-    fun defaultCard(id: Int, info: AppWidgetProviderInfo): Card.Widget {
+    fun defaultCard(info: AppWidgetProviderInfo): Card.Widget {
         val density = context.resources.displayMetrics.density
         val fromMinimum = ceil((info.minHeight / density + 8) / 64).toInt()
         val rows = maxOf(fromMinimum, info.targetCellHeight * 2).coerceIn(MIN_ROWS, MAX_ROWS)
         val narrow = if (info.targetCellWidth > 0) info.targetCellWidth <= 2 else info.minWidth / density <= 180
-        return Card.Widget(newId(), id, if (narrow) 6 else 12, rows)
+        return Card.Widget(
+            newId(), info.provider.flattenToShortString(), if (narrow) 6 else 12, rows, userSerial(info),
+        )
     }
 
     fun delete(id: Int) = host.deleteAppWidgetId(id)

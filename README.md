@@ -1,10 +1,11 @@
-# HA Launcher (Phase 1.4)
+# HA Launcher (Version 0.6)
 
 - Apps suchen, starten, deinstallieren; umbenennen, Symbol ändern, ausblenden; App-Verknüpfungen
 - Seiten, Ansichten und Abschnitte frei anlegen; Karten ziehen; Ordner; Icon- oder Kachel-Darstellung
 - Android-Widgets
 - Benachrichtigungen: Zähler, eigene Seite, Karte für die Startseite (braucht Benachrichtigungszugriff)
-- Gespeichert in files/layout.yaml (Version 2). Ansehen: adb exec-out run-as de.halauncher cat files/layout.yaml
+- Alles in einer YAML-Datei, Abgleich mit Google Drive, YAML-Editor in der App
+- Gespeichert in files/layout.yaml (Version 3, Aufbau in KONFIGURATION.md, Schema in ha-launcher.schema.json). Ansehen: adb exec-out run-as de.halauncher cat files/layout.yaml
 
 Offen: angeheftete Verknüpfungen/Widgets anderer Apps, privater Bereich, archivierte Apps (1.5).
 

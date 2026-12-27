@@ -2,141 +2,279 @@ package de.halauncher
 
 import org.snakeyaml.engine.v2.api.Dump
 import org.snakeyaml.engine.v2.api.DumpSettings
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.common.FlowStyle
 
-/** Liest und schreibt die layout.yaml (Version 2) und übernimmt Dateien der Version 1. */
+/** Liest und schreibt die Konfigurationsdatei (Version 3) und übernimmt Dateien der Version 2. */
 object LayoutFile {
+    /** [widgetIds] enthält Widget-Nummern aus einer alten Datei, je Karten-Kennung. */
+    class Decoded(val layout: LayoutData, val version: Int, val widgetIds: Map<String, Int> = emptyMap())
+
+    const val HEADER = "# yaml-language-server: \$schema=./ha-launcher.schema.json\n" +
+        "# HA Launcher. Änderungen in der App schreiben diese Datei neu; eigene Kommentare gehen dabei verloren.\n"
+
+    private val styles = mapOf("icon" to CardStyle.ICON, "tile" to CardStyle.TILE)
+    private val themes = ThemeMode.entries.associateBy { it.yaml }
+    private val color = Regex("#[0-9a-fA-F]{6}")
+
+    // ---- Schreiben ----
+
     fun encode(layout: LayoutData): String {
-        val root = linkedMapOf<String, Any>(
-            "version" to 2,
-            "pages" to layout.pages.map { page ->
-                linkedMapOf(
-                    "id" to page.id,
-                    "title" to page.title,
-                    "icon" to page.icon,
-                    "views" to page.views.map { view ->
-                        linkedMapOf(
-                            "id" to view.id,
-                            "title" to view.title,
-                            "sections" to view.sections.map { section ->
-                                linkedMapOf(
-                                    "id" to section.id,
-                                    "title" to section.title,
-                                    "icon" to section.icon,
-                                    "cards" to section.cards.map(::encodeCard),
-                                )
-                            },
-                        )
-                    },
-                )
-            },
-            "hidden" to layout.hidden.toList(),
-            // Kopien, damit zwei leere Listen nicht als YAML-Verweis (&id001) geschrieben werden.
-            "names" to LinkedHashMap(layout.names),
-            "icons" to LinkedHashMap(layout.icons),
-        )
-        val settings = DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).build()
-        return Dump(settings).dumpToString(root)
-    }
-
-    private fun encodeCard(card: Card): Map<String, Any> = when (card) {
-        is Card.App -> linkedMapOf("type" to "app", "id" to card.id, "app" to card.app, "style" to card.style.name.lowercase())
-        is Card.Folder -> linkedMapOf(
-            "type" to "folder", "id" to card.id, "title" to card.title, "icon" to card.icon,
-            "style" to card.style.name.lowercase(), "apps" to card.apps,
-        )
-        is Card.Shortcut -> linkedMapOf(
-            "type" to "shortcut", "id" to card.id, "package" to card.packageName, "shortcut" to card.shortcutId,
-            "user" to card.user, "label" to card.label, "style" to card.style.name.lowercase(),
-        )
-        is Card.Latest -> linkedMapOf("type" to "notifications", "id" to card.id)
-        is Card.Widget -> linkedMapOf(
-            "type" to "widget", "id" to card.id, "widget_id" to card.widgetId, "columns" to card.columns, "rows" to card.rows,
-        )
-    }
-
-    /** Wirft eine Ausnahme, wenn der Text nicht als Layout lesbar ist. */
-    fun decode(text: String): LayoutData {
-        val root = Load(LoadSettings.builder().build()).loadFromString(text).asMap()
-        return when (val version = root["version"]) {
-            1 -> migrate(root)
-            2 -> LayoutData(
-                pages = root.list("pages").map { p ->
-                    val page = p.asMap()
-                    Page(
-                        page.text("id"), page.text("title"), page.text("icon"),
-                        page.list("views").map { v ->
-                            val view = v.asMap()
-                            ViewDef(
-                                view.text("id"), view.text("title"),
-                                view.list("sections").map { s ->
-                                    val section = s.asMap()
-                                    Section(
-                                        section.text("id"), section.text("title"), section.text("icon"),
-                                        section.list("cards").map { decodeCard(it.asMap()) },
-                                    )
-                                },
+        val root = linkedMapOf<String, Any>("version" to 3, "settings" to encodeSettings(layout.settings))
+        if (layout.apps.isNotEmpty()) {
+            root["apps"] = layout.apps.mapValues { (_, config) ->
+                linkedMapOf<String, Any>().apply {
+                    config.name?.let { put("name", it) }
+                    config.icon?.let { put("icon", "mdi:$it") }
+                    if (config.hidden) put("hidden", true)
+                }
+            }
+        }
+        root["pages"] = layout.pages.map { page ->
+            linkedMapOf(
+                "id" to page.id,
+                "title" to page.title,
+                "icon" to "mdi:${page.icon}",
+                "views" to page.views.map { view ->
+                    linkedMapOf(
+                        "title" to view.title,
+                        "sections" to view.sections.map { section ->
+                            linkedMapOf(
+                                "title" to section.title,
+                                "icon" to "mdi:${section.icon}",
+                                "cards" to section.cards.map(::encodeCard),
                             )
                         },
                     )
                 },
-                hidden = root.list("hidden").map { it.toString() }.toSet(),
-                names = root.strings("names"),
-                icons = root.strings("icons"),
-            ).also { require(it.pages.isNotEmpty() && it.pages.all { p -> p.views.isNotEmpty() }) { "Seite ohne Ansicht" } }
-            else -> error("Unbekannte Version $version")
-        }
-    }
-
-    private fun decodeCard(card: Map<*, *>): Card {
-        fun style(default: CardStyle) = CardStyle.entries.firstOrNull { it.name.equals(card["style"]?.toString(), true) } ?: default
-        val id = card["id"]?.toString() ?: newId()
-        return when (val type = card.text("type")) {
-            "app" -> Card.App(id, card.text("app"), style(CardStyle.ICON))
-            "folder" -> Card.Folder(id, card.text("title"), card.text("icon"), card.list("apps").map { it.toString() }, style(CardStyle.ICON))
-            "shortcut" -> Card.Shortcut(
-                id, card.text("package"), card.text("shortcut"), card.number("user"), card.text("label"), style(CardStyle.TILE),
             )
-            "notifications" -> Card.Latest(id)
-            "widget" -> Card.Widget(id, card.number("widget_id").toInt(), card.number("columns").toInt(), card.number("rows").toInt())
-            else -> error("Unbekannter Kartentyp $type")
+        }
+        val settings = DumpSettings.builder()
+            .setDefaultFlowStyle(FlowStyle.BLOCK)
+            .setIndent(2)
+            .setIndicatorIndent(2)
+            .setIndentWithIndicator(true)
+            .setWidth(200)
+            .build()
+        return HEADER + Dump(settings).dumpToString(root)
+    }
+
+    private fun encodeSettings(s: Settings) = linkedMapOf<String, Any>().apply {
+        put("theme", s.theme.yaml)
+        put("title", s.title)
+        put("user_name", s.userName)
+        s.primaryColor?.let { put("primary_color", it) }
+        s.accentColor?.let { put("accent_color", it) }
+        s.startPage?.let { put("start_page", it) }
+        put("icons_per_row", s.iconsPerRow)
+        put("row_height", s.rowHeight)
+        put("badges", s.badges)
+        put("gestures", linkedMapOf("swipe_up_search" to s.swipeUpSearch, "swipe_right_sidebar" to s.swipeRightSidebar))
+        put(
+            "sidebar",
+            linkedMapOf("apps" to s.showApps, "notifications" to s.showNotifications, "user" to s.showUser, "add_page" to s.showAddPage),
+        )
+        put("auto_sync", s.autoSync)
+    }
+
+    private fun encodeCard(card: Card): Any = when (card) {
+        // Die häufigste Karte hat eine Kurzform: nur der Name der App.
+        is Card.App -> if (card.style == CardStyle.ICON) card.app else linkedMapOf("type" to "app", "app" to card.app, "style" to "tile")
+        is Card.Folder -> linkedMapOf(
+            "type" to "folder", "title" to card.title, "icon" to "mdi:${card.icon}",
+            "style" to card.style.name.lowercase(), "apps" to card.apps,
+        )
+        is Card.Shortcut -> linkedMapOf<String, Any>(
+            "type" to "shortcut", "package" to card.packageName, "shortcut" to card.shortcutId, "label" to card.label,
+            "style" to card.style.name.lowercase(),
+        ).apply { if (card.user != 0L) put("profile", card.user) }
+        is Card.Widget -> linkedMapOf<String, Any>(
+            "type" to "widget", "id" to card.id, "provider" to card.provider, "columns" to card.columns, "rows" to card.rows,
+        ).apply { if (card.user != 0L) put("profile", card.user) }
+        is Card.Latest -> linkedMapOf("type" to "notifications")
+    }
+
+    // ---- Lesen ----
+
+    /**
+     * Wirft [ConfigError], wenn der Text nicht als Konfiguration lesbar ist.
+     * Für alte Dateien nennt [widgetProvider] zu einer Widget-Nummer den Widget-Typ und [appRef]
+     * zu einer App-Angabe die heutige Schreibweise.
+     */
+    fun decode(
+        text: String,
+        widgetProvider: (Int) -> String? = { null },
+        appRef: (String) -> String = { it },
+    ): Decoded {
+        val yaml = Yaml.parse(text)
+        val version = yaml.entries().firstOrNull { it.first == "version" }?.second?.number()
+            ?: yaml.fail("Das Feld „version“ fehlt")
+        return when (version) {
+            2 -> migrate(yaml, widgetProvider, appRef)
+            3 -> decode3(yaml)
+            else -> yaml.fail("Unbekannte Version $version")
         }
     }
 
-    /** Version 1 hatte feste Seiten mit je einer App- und Widgetliste pro Ansicht. */
-    private fun migrate(root: Map<*, *>): LayoutData {
-        val apps = root["views"] as? Map<*, *> ?: emptyMap<Any, Any>()
-        val widgets = root["widgets"] as? Map<*, *> ?: emptyMap<Any, Any>()
-        fun view(oldId: String, title: String): ViewDef {
-            val id = oldId.substringAfter('/')
-            val widgetCards = widgets.list(oldId).map {
-                val widget = it.asMap()
-                Card.Widget(newId(), widget.number("id").toInt(), widget.number("columns").toInt(), widget.number("rows").toInt())
+    private fun decode3(yaml: Yaml): Decoded {
+        val root = yaml.fields("version", "settings", "apps", "pages")
+        val pageIds = HashSet<String>()
+        val widgetIds = HashSet<String>()
+        val pagesNode = root.need("pages")
+        // Fehlende Kennungen werden aus der Position gebildet, damit gleicher Text gleiche Daten ergibt.
+        val pages = pagesNode.list().mapIndexed { p, pageNode ->
+            val page = pageNode.fields("id", "title", "icon", "views")
+            val pageId = page["id"]?.text() ?: "seite-${p + 1}"
+            if (!pageIds.add(pageId)) pageNode.fail("Die Seiten-Kennung „$pageId“ kommt doppelt vor")
+            val viewsNode = page.need("views")
+            val views = viewsNode.list().mapIndexed { v, viewNode ->
+                val view = viewNode.fields("title", "sections")
+                val viewId = "$pageId/$v"
+                val sections = view["sections"]?.list().orEmpty().mapIndexed { s, sectionNode ->
+                    val section = sectionNode.fields("title", "icon", "cards")
+                    val sectionId = "$viewId/$s"
+                    val cards = section["cards"]?.list().orEmpty().mapIndexed { c, node ->
+                        decodeCard(node, "$sectionId/$c", widgetIds)
+                    }
+                    Section(sectionId, section.need("title").text(), section["icon"]?.icon() ?: "star", cards)
+                }
+                ViewDef(viewId, view.need("title").text(), sections)
             }
-            val appCards = apps.list(oldId).map { Card.App(newId(), it.toString()) }
-            val sections = listOfNotNull(
-                widgetCards.takeIf { it.isNotEmpty() }?.let { Section("$id-widgets", "Widgets", "widgets-outline", it) },
-                Section("$id-favoriten", "Favoriten", "star", appCards),
-            )
-            return ViewDef(id, title, sections)
+            if (views.isEmpty()) viewsNode.fail("Jede Seite braucht mindestens eine Ansicht")
+            Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", views)
         }
-        return LayoutData(
-            listOf(
-                Page(
-                    "zuhause", "Zuhause", "home",
-                    listOf(view("zuhause/start", "Start"), view("zuhause/medien", "Medien"), view("zuhause/unterwegs", "Unterwegs")),
-                ),
-                Page("arbeit", "Arbeit", "briefcase", listOf(view("arbeit/buero", "Büro"))),
-            ),
+        if (pages.isEmpty()) pagesNode.fail("Es braucht mindestens eine Seite")
+
+        val apps = root["apps"]?.entries().orEmpty().associate { (ref, node) ->
+            val app = node.fields("name", "icon", "hidden")
+            ref to AppConfig(app["name"]?.text(), app["icon"]?.icon(), app["hidden"]?.bool() ?: false)
+        }
+        val settings = root["settings"]?.let { decodeSettings(it, pageIds) } ?: Settings()
+        return Decoded(LayoutData(pages, apps, settings), 3)
+    }
+
+    private fun Yaml.icon() = text().removePrefix("mdi:")
+
+    private fun Yaml.color() = text().also { if (!color.matches(it)) fail("Farben in der Form \"#009ac7\" angeben") }
+
+    private fun decodeSettings(yaml: Yaml, pageIds: Set<String>): Settings {
+        val s = yaml.fields(
+            "theme", "title", "user_name", "primary_color", "accent_color", "start_page", "icons_per_row",
+            "row_height", "badges", "gestures", "sidebar", "auto_sync",
+        )
+        val gestures = s["gestures"]?.fields("swipe_up_search", "swipe_right_sidebar")
+        val sidebar = s["sidebar"]?.fields("apps", "notifications", "user", "add_page")
+        val default = Settings()
+        return Settings(
+            theme = s["theme"]?.oneOf(themes) ?: default.theme,
+            title = s["title"]?.text() ?: default.title,
+            userName = s["user_name"]?.text() ?: default.userName,
+            primaryColor = s["primary_color"]?.color(),
+            accentColor = s["accent_color"]?.color(),
+            startPage = s["start_page"]?.let { node ->
+                node.text().also { if (it !in pageIds) node.fail("Es gibt keine Seite mit der Kennung „$it“") }
+            },
+            iconsPerRow = s["icons_per_row"]?.let { node ->
+                node.number().also { if (it !in listOf(3, 4, 6)) node.fail("Erlaubt sind 3, 4 oder 6") }
+            } ?: default.iconsPerRow,
+            rowHeight = s["row_height"]?.number(48..80) ?: default.rowHeight,
+            badges = s["badges"]?.bool() ?: default.badges,
+            swipeUpSearch = gestures?.get("swipe_up_search")?.bool() ?: default.swipeUpSearch,
+            swipeRightSidebar = gestures?.get("swipe_right_sidebar")?.bool() ?: default.swipeRightSidebar,
+            showApps = sidebar?.get("apps")?.bool() ?: default.showApps,
+            showNotifications = sidebar?.get("notifications")?.bool() ?: default.showNotifications,
+            showUser = sidebar?.get("user")?.bool() ?: default.showUser,
+            showAddPage = sidebar?.get("add_page")?.bool() ?: default.showAddPage,
+            autoSync = s["auto_sync"]?.bool() ?: default.autoSync,
         )
     }
 
-    private fun Any?.asMap(): Map<*, *> = this as? Map<*, *> ?: error("Abschnitt erwartet, gefunden: $this")
-    private fun Map<*, *>.list(key: String): List<Any?> = this[key] as? List<Any?> ?: emptyList()
-    private fun Map<*, *>.text(key: String): String = this[key]?.toString() ?: error("Feld '$key' fehlt")
-    private fun Map<*, *>.number(key: String): Long = (this[key] as? Number)?.toLong() ?: error("Zahl '$key' fehlt")
-    private fun Map<*, *>.strings(key: String): Map<String, String> =
-        (this[key] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value.toString() }
+    private fun decodeCard(node: Yaml, position: String, widgetIds: MutableSet<String>): Card {
+        if (node.isText) return Card.App(position, node.text())
+        val type = node.entries().firstOrNull { it.first == "type" }?.second ?: node.fail("Das Feld „type“ fehlt")
+        return when (type.text()) {
+            "app" -> {
+                val f = node.fields("type", "app", "style")
+                Card.App(position, f.need("app").text(), f["style"]?.oneOf(styles) ?: CardStyle.ICON)
+            }
+            "folder" -> {
+                val f = node.fields("type", "title", "icon", "style", "apps")
+                Card.Folder(
+                    position, f.need("title").text(), f["icon"]?.icon() ?: "folder",
+                    f["apps"]?.list().orEmpty().map { it.text() }, f["style"]?.oneOf(styles) ?: CardStyle.ICON,
+                )
+            }
+            "shortcut" -> {
+                val f = node.fields("type", "package", "shortcut", "label", "style", "profile")
+                Card.Shortcut(
+                    position, f.need("package").text(), f.need("shortcut").text(), f["profile"]?.number()?.toLong() ?: 0,
+                    f.need("label").text(), f["style"]?.oneOf(styles) ?: CardStyle.TILE,
+                )
+            }
+            "widget" -> {
+                val f = node.fields("type", "id", "provider", "columns", "rows", "profile")
+                val id = f["id"]?.text() ?: "widget@$position"
+                if (!widgetIds.add(id)) node.fail("Die Widget-Kennung „$id“ kommt doppelt vor")
+                Card.Widget(
+                    id, f.need("provider").text(), f["columns"]?.number(1..12) ?: 12, f["rows"]?.number(1..9) ?: 3,
+                    f["profile"]?.number()?.toLong() ?: 0,
+                )
+            }
+            "notifications" -> {
+                node.fields("type")
+                Card.Latest(position)
+            }
+            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, widget, notifications")
+        }
+    }
+
+    /** Version 2 speicherte Widget-Nummern und getrennte Listen für Namen, Symbole und Ausgeblendetes. */
+    private fun migrate(yaml: Yaml, widgetProvider: (Int) -> String?, appRef: (String) -> String): Decoded {
+        val root = yaml.fields("version", "pages", "hidden", "names", "icons")
+        val widgetIds = LinkedHashMap<String, Int>()
+        fun ref(old: String) = appRef(old.removeSuffix("#0"))
+
+        val pages = root.need("pages").list().map { pageNode ->
+            val page = pageNode.fields("id", "title", "icon", "views")
+            val views = page.need("views").list().map { viewNode ->
+                val view = viewNode.fields("id", "title", "sections")
+                val sections = view["sections"]?.list().orEmpty().map { sectionNode ->
+                    val section = sectionNode.fields("id", "title", "icon", "cards")
+                    val cards = section["cards"]?.list().orEmpty().mapNotNull { node ->
+                        val c = node.entries().toMap()
+                        fun text(name: String) = c[name]?.text() ?: node.fail("Das Feld „$name“ fehlt")
+                        val id = c["id"]?.text() ?: newId()
+                        val style = c["style"]?.oneOf(styles)
+                        when (text("type")) {
+                            "app" -> Card.App(id, ref(text("app")), style ?: CardStyle.ICON)
+                            "folder" -> Card.Folder(
+                                id, text("title"), text("icon"), c["apps"]?.list().orEmpty().map { ref(it.text()) },
+                                style ?: CardStyle.ICON,
+                            )
+                            "shortcut" -> Card.Shortcut(
+                                id, text("package"), text("shortcut"), text("user").toLong(), text("label"), style ?: CardStyle.TILE,
+                            )
+                            "widget" -> {
+                                val number = text("widget_id").toInt()
+                                widgetProvider(number)?.let { provider ->
+                                    widgetIds[id] = number
+                                    Card.Widget(id, provider, text("columns").toInt(), text("rows").toInt())
+                                }
+                            }
+                            "notifications" -> Card.Latest(id)
+                            else -> null
+                        }
+                    }
+                    Section(section.need("id").text(), section.need("title").text(), section.need("icon").text(), cards)
+                }
+                ViewDef(view.need("id").text(), view.need("title").text(), sections)
+            }
+            Page(page.need("id").text(), page.need("title").text(), page.need("icon").text(), views)
+        }
+
+        val hidden = root["hidden"]?.list().orEmpty().map { ref(it.text()) }.toSet()
+        val names = root["names"]?.entries().orEmpty().associate { ref(it.first) to it.second.text() }
+        val icons = root["icons"]?.entries().orEmpty().associate { ref(it.first) to it.second.text() }
+        val apps = (hidden + names.keys + icons.keys).associateWith { AppConfig(names[it], icons[it], it in hidden) }
+        return Decoded(LayoutData(pages, apps), 2, widgetIds)
+    }
 }

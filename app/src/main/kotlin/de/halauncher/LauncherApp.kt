@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 private const val APPS = "apps"
 private const val SETTINGS = "settings"
 private const val NOTES = "notifications"
+private const val CONFIG = "config"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,9 +77,12 @@ fun LauncherApp(
     layout: LayoutStore,
     widgets: Widgets,
     notifications: Notifications,
+    widgetIds: Map<String, Int>,
+    sync: ConfigSync,
     onAddWidget: (String, AppWidgetProviderInfo) -> Unit,
-    mode: ThemeMode,
-    onModeChange: (ThemeMode) -> Unit,
+    onSetupWidget: (Card.Widget) -> Unit,
+    onOpenFile: () -> Unit,
+    onCreateFile: () -> Unit,
     homePresses: Int,
     isDefaultHome: Boolean,
     onRequestHome: () -> Unit,
@@ -87,10 +91,12 @@ fun LauncherApp(
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val snackbar = remember { SnackbarHostState() }
-    val appsByKey = remember(repository.apps) { repository.apps.associateBy { it.key } }
+    val appsByKey = remember(repository.apps) { repository.index(repository.apps) }
 
     val data = layout.data
-    val start = data.pages.first().id
+    val settings = data.settings
+    val badges = if (settings.badges) notifications.badges else emptyMap()
+    val start = data.startPage.id
     var current by rememberSaveable { mutableStateOf(start) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var edit by rememberSaveable { mutableStateOf(false) }
@@ -123,7 +129,7 @@ fun LauncherApp(
 
     // Die angezeigte Seite wurde gelöscht.
     LaunchedEffect(data.pages) {
-        if (current !in listOf(APPS, SETTINGS, NOTES) && data.pages.none { it.id == current }) current = start
+        if (current !in listOf(APPS, SETTINGS, NOTES, CONFIG) && data.pages.none { it.id == current }) current = start
     }
     LaunchedEffect(Unit) { layout.problem?.let { hint(it) } }
 
@@ -138,7 +144,7 @@ fun LauncherApp(
     }
 
     val onApp: (AppEntry) -> Unit = { repository.launch(it) }
-    val appMenu: (AppEntry) -> Unit = { sheet = Sheet.AppMenu(it.key, null) }
+    val appMenu: (AppEntry) -> Unit = { sheet = Sheet.AppMenu(it.ref, null) }
 
     // Als Startbildschirm darf „Zurück“ die Startseite nicht schließen.
     BackHandler(enabled = isDefaultHome) {}
@@ -148,12 +154,13 @@ fun LauncherApp(
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        drawerContent = { Sidebar(drawer, data.pages, current, notifications.badges.values.sum(), onSelect = { open(it) }, onAddPage = ::addPage) },
+        drawerContent = { Sidebar(drawer, data.pages, settings, current, badges.values.sum(), onSelect = { open(it) }, onAddPage = ::addPage) },
     ) {
         val page = data.pages.firstOrNull { it.id == current }
         val title = page?.title ?: when (current) {
             APPS -> "Apps"
             SETTINGS -> "Einstellungen"
+            CONFIG -> "YAML"
             else -> "Benachrichtigungen"
         }
         key(current) {
@@ -257,9 +264,9 @@ fun LauncherApp(
                         // Wischen: nach rechts auf der ersten Ansicht öffnet die Seitenleiste, nach oben die Suche.
                         val threshold = with(LocalDensity.current) { 64.dp.toPx() }
                         val swipeRight = remember(pager, drawer) {
-                            SwipeAction(threshold, { if (pager.currentPage == 0) it.x else 0f }) { scope.launch { drawer.open() } }
+                            SwipeAction(threshold, { if (pager.currentPage == 0 && layout.data.settings.swipeRightSidebar) it.x else 0f }) { scope.launch { drawer.open() } }
                         }
-                        val swipeUp = remember(pager) { SwipeAction(threshold * 2, { -it.y }) { open(APPS, search = true) } }
+                        val swipeUp = remember(pager) { SwipeAction(threshold * 2, { if (layout.data.settings.swipeUpSearch) -it.y else 0f }) { open(APPS, search = true) } }
                         HorizontalPager(
                             pager,
                             Modifier.fillMaxSize().nestedScroll(swipeRight),
@@ -273,7 +280,13 @@ fun LauncherApp(
                                 apps = appsByKey,
                                 repository = repository,
                                 widgets = widgets,
+                                widgetIds = widgetIds,
                                 notifications = notifications,
+                                notice = when {
+                                    current != start || index != 0 -> null
+                                    sync.conflict -> "Handy und Drive haben unterschiedliche Konfigurationen."
+                                    else -> sync.error
+                                },
                                 edit = edit,
                                 showHomeHint = !isDefaultHome && current == start && index == 0,
                                 actions = DashboardActions(
@@ -299,17 +312,32 @@ fun LauncherApp(
                                     editSection = { sheet = Sheet.SectionMenu(it.id) },
                                     addSection = ::addSection,
                                     requestHome = onRequestHome,
+                                    setupWidget = onSetupWidget,
+                                    openSettings = { open(SETTINGS) },
                                 ),
                                 modifier = if (edit) Modifier else Modifier.nestedScroll(swipeUp),
                             )
                         }
                     } else {
                         when (current) {
-                            APPS -> AppsScreen(repository.apps, data, notifications.badges, focusSearch, onApp, appMenu) { repository.openStore() }
+                            APPS -> AppsScreen(repository.apps, data, badges, focusSearch, onApp, appMenu) { repository.openStore() }
                             SETTINGS -> SettingsScreen(
-                                mode, onModeChange, isDefaultHome, onRequestHome, { repository.openAndroidSettings(it) },
-                                repository.apps, data,
-                            ) { key -> layout.update { it.copy(hidden = it.hidden - key) } }
+                                data, repository.apps, sync, isDefaultHome,
+                                SettingsActions(
+                                    theme = { mode -> layout.update { it.copy(settings = it.settings.copy(theme = mode)) } },
+                                    requestHome = onRequestHome,
+                                    androidSettings = { repository.openAndroidSettings(it) },
+                                    unhide = { app -> layout.update { it.updateApp(app.refs) { c -> c.copy(hidden = false) } } },
+                                    openFile = onOpenFile,
+                                    createFile = onCreateFile,
+                                    editConfig = { open(CONFIG) },
+                                ),
+                            )
+                            CONFIG -> ConfigEditor(layout) {
+                                open(SETTINGS)
+                                hint("Konfiguration übernommen")
+                                sync.onEdit()
+                            }
                             NOTES -> NotificationsScreen(notifications, repository.apps, data)
                         }
                     }
@@ -329,7 +357,7 @@ fun LauncherApp(
             ) {
                 SheetContent(
                     shown,
-                    SheetEnvironment(layout, notifications.badges, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
+                    SheetEnvironment(layout, badges, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
                 )
             }
         }
@@ -376,7 +404,7 @@ private fun OverflowMenu(entries: List<Pair<String, () -> Unit>>) {
 }
 
 @Composable
-private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, noteCount: Int, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
+private fun Sidebar(drawer: DrawerState, pages: List<Page>, settings: Settings, current: String, noteCount: Int, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
     val ha = LocalHaColors.current
     ModalDrawerSheet(
         drawerState = drawer,
@@ -388,18 +416,18 @@ private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, not
         Column(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 MdiButton("menu-open", "Seitenleiste schließen", { onSelect(current) })
-                Text("HA Launcher", Modifier.padding(start = 12.dp), fontSize = 20.sp, color = ha.text)
+                Text(settings.title, Modifier.padding(start = 12.dp), fontSize = 20.sp, color = ha.text, maxLines = 1)
             }
             HorizontalDivider(color = ha.divider)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pages.forEach { SidebarItem(it.icon, it.title, current == it.id) { onSelect(it.id) } }
-                SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
-                SidebarItem("plus", "Seite hinzufügen", false, onClick = onAddPage)
+                if (settings.showApps) SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
+                if (settings.showAddPage) SidebarItem("plus", "Seite hinzufügen", false, onClick = onAddPage)
             }
             HorizontalDivider(color = ha.divider)
             SidebarItem("cog", "Einstellungen", current == SETTINGS) { onSelect(SETTINGS) }
-            SidebarItem("bell", "Benachrichtigungen", current == NOTES, noteCount) { onSelect(NOTES) }
-            SidebarItem("account-circle", "Benutzer", false) { onSelect(SETTINGS) }
+            if (settings.showNotifications) SidebarItem("bell", "Benachrichtigungen", current == NOTES, noteCount) { onSelect(NOTES) }
+            if (settings.showUser) SidebarItem("account-circle", settings.userName, false) { onSelect(SETTINGS) }
         }
     }
 }
