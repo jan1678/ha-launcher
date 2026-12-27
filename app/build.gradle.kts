@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Der Signaturschlüssel liegt außerhalb des Repositorys. Ohne ihn entsteht eine unsignierte Release-APK.
+val signing = Properties().apply {
+    val file = File(System.getProperty("user.home"), ".halauncher-signing/signing.properties")
+    if (file.isFile) file.inputStream().use(::load)
 }
 
 android {
@@ -16,6 +24,19 @@ android {
         versionName = "0.12"
     }
     buildFeatures { compose = true }
+    if (!signing.isEmpty) {
+        signingConfigs.create("release") {
+            storeFile = File(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+    // Nur zum Ausprobieren neben der installierten App: -PidSuffix=.test
+    providers.gradleProperty("idSuffix").orNull?.let { suffix ->
+        buildTypes.getByName("release").applicationIdSuffix = suffix
+    }
 }
 
 dependencies {

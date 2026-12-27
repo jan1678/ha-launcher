@@ -30,6 +30,12 @@ Frühe Version. Bitte vorher wissen:
 - Die Oberfläche gibt es nur auf Deutsch.
 - Es fehlen unter anderem: Ziehen innerhalb von Ordnern, Mitscrollen beim Ziehen, von anderen Apps angeheftete Verknüpfungen und Widgets, privater Bereich, archivierte Apps.
 
+## Installieren
+
+Die fertige APK liegt unter [Releases](https://github.com/jan1678/ha-launcher/releases). Auf dem Handy herunterladen, öffnen und dem Browser oder Dateimanager einmalig das Installieren unbekannter Apps erlauben. Nötig ist Android 15 oder neuer.
+
+Eine selbst gebaute Debug-Version ist anders signiert: Vor dem Wechsel zur Release-APK muss sie deinstalliert werden.
+
 ## Bauen und installieren
 
 Nötig sind Android Studio (oder ein JDK samt Android SDK mit Plattform 37.2) und ein Gerät mit USB-Debugging.

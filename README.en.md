@@ -30,6 +30,12 @@ Early version. Please note:
 - **The user interface is available in German only.** The documentation of the configuration file is also German.
 - Missing, among other things: dragging inside folders, auto-scroll while dragging, private space, archived apps.
 
+## Install
+
+A ready-made APK is available under [Releases](https://github.com/jan1678/ha-launcher/releases). Download it on your phone, open it and allow your browser or file manager to install unknown apps. Android 15 or newer is required.
+
+A debug build you made yourself is signed differently: uninstall it before switching to the release APK.
+
 ## Build and install
 
 You need Android Studio (or a JDK plus the Android SDK with platform 37.2) and a device with USB debugging enabled.
