@@ -66,7 +66,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, count: Int, on
 }
 
 @Composable
-fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, focusSearch: Boolean, onApp: (AppEntry) -> Unit, onAppLong: (AppEntry) -> Unit, onStore: () -> Unit) {
+fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, badges: Map<String, Int>, focusSearch: Boolean, onApp: (AppEntry) -> Unit, onAppLong: (AppEntry) -> Unit, onStore: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusSearch) { if (focusSearch) focus.requestFocus() }
@@ -81,6 +81,7 @@ fun AppsScreen(apps: List<AppEntry>, layout: LayoutData, focusSearch: Boolean, o
                 IconCell(
                     layout.image(app), layout.label(app),
                     Modifier.height(104.dp).clip(CardShape).combinedClickable(onClick = { onApp(app) }, onLongClick = { onAppLong(app) }),
+                    badge = badges[app.owner()] ?: 0,
                 )
             }
         }
@@ -108,16 +109,6 @@ fun AppPicker(apps: List<AppEntry>, layout: LayoutData, selected: List<String>? 
                 }
             }
         }
-    }
-}
-
-@Composable
-fun NotificationsScreen() {
-    val ha = LocalHaColors.current
-    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        MdiIcon("bell-outline", size = 48.dp, tint = ha.secondaryText)
-        Spacer(Modifier.height(8.dp))
-        Text("Benachrichtigungen folgen in Phase 1.4", color = ha.secondaryText)
     }
 }
 

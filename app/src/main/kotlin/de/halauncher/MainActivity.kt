@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                     repository = app.apps,
                     layout = app.layout,
                     widgets = app.widgets,
+                    notifications = app.notifications,
                     onAddWidget = ::addWidget,
                     mode = mode,
                     onModeChange = { mode = it; preferences.edit().putString("theme", it.name).apply() },
@@ -161,6 +162,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateRole()
+        (application as LauncherApplication).notifications.checkAccess()
     }
 
     private fun updateRole() {

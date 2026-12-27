@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 /** Alles, was die Blätter am unteren Rand brauchen. */
 class SheetEnvironment(
     val store: LayoutStore,
+    val badges: Map<String, Int>,
     val repository: AppRepository,
     val widgets: Widgets,
     val show: (Sheet?) -> Unit,
@@ -94,6 +95,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 is Card.Folder -> card.title to card.style
                 is Card.Shortcut -> card.label to card.style
                 is Card.Widget -> "Widget" to null
+                is Card.Latest -> "Neueste Benachrichtigungen" to null
             }
             SheetMenu(title) {
                 if (card is Card.Folder) {
@@ -118,7 +120,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                                     is Card.App -> card.copy(style = other)
                                     is Card.Folder -> card.copy(style = other)
                                     is Card.Shortcut -> card.copy(style = other)
-                                    is Card.Widget -> card
+                                    is Card.Widget, is Card.Latest -> card
                                 },
                             )
                         }
@@ -145,7 +147,8 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                     items(content, key = { it.key }) { app ->
                         IconCell(
                             data.image(app), data.label(app),
-                            Modifier.height(104.dp).clip(CardShape).combinedClickable(
+                            badge = env.badges[app.owner()] ?: 0,
+                            modifier = Modifier.height(104.dp).clip(CardShape).combinedClickable(
                                 onClick = { close(); env.repository.launch(app) },
                                 onLongClick = { env.show(Sheet.AppMenu(app.key, null)) },
                             ),
@@ -166,6 +169,10 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
         is Sheet.AddCard -> SheetMenu("Karte hinzufügen") {
             SheetAction("apps", "App") { env.show(Sheet.PickApp(sheet.sectionId)) }
             SheetAction("widgets-outline", "Android-Widget") { env.show(Sheet.PickWidget(sheet.sectionId)) }
+            SheetAction("bell-outline", "Neueste Benachrichtigungen") {
+                close()
+                change { it.addCard(sheet.sectionId, Card.Latest(newId())) }
+            }
             SheetAction("folder-outline", "Ordner") {
                 close()
                 env.ask(Dialog.Name("Neuer Ordner", "Ordner") { text ->

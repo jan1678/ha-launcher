@@ -5,6 +5,7 @@ import java.io.File
 
 class LauncherApplication : Application() {
     val apps by lazy { AppRepository(this) }
+    val notifications by lazy { Notifications(this) }
     val widgets by lazy { Widgets(this) }
     val layout by lazy {
         LayoutStore(File(filesDir, "layout.yaml")).also { store ->

@@ -51,6 +51,7 @@ object LayoutFile {
             "type" to "shortcut", "id" to card.id, "package" to card.packageName, "shortcut" to card.shortcutId,
             "user" to card.user, "label" to card.label, "style" to card.style.name.lowercase(),
         )
+        is Card.Latest -> linkedMapOf("type" to "notifications", "id" to card.id)
         is Card.Widget -> linkedMapOf(
             "type" to "widget", "id" to card.id, "widget_id" to card.widgetId, "columns" to card.columns, "rows" to card.rows,
         )
@@ -98,6 +99,7 @@ object LayoutFile {
             "shortcut" -> Card.Shortcut(
                 id, card.text("package"), card.text("shortcut"), card.number("user"), card.text("label"), style(CardStyle.TILE),
             )
+            "notifications" -> Card.Latest(id)
             "widget" -> Card.Widget(id, card.number("widget_id").toInt(), card.number("columns").toInt(), card.number("rows").toInt())
             else -> error("Unbekannter Kartentyp $type")
         }

@@ -1,11 +1,12 @@
-# HA Launcher (Phase 1.2)
+# HA Launcher (Phase 1.4)
 
 - Apps suchen, starten, deinstallieren; umbenennen, Symbol ändern, ausblenden; App-Verknüpfungen
 - Seiten, Ansichten und Abschnitte frei anlegen; Karten ziehen; Ordner; Icon- oder Kachel-Darstellung
 - Android-Widgets
+- Benachrichtigungen: Zähler, eigene Seite, Karte für die Startseite (braucht Benachrichtigungszugriff)
 - Gespeichert in files/layout.yaml (Version 2). Ansehen: adb exec-out run-as de.halauncher cat files/layout.yaml
 
-Offen: Benachrichtigungen (1.4); angeheftete Verknüpfungen/Widgets anderer Apps, privater Bereich, archivierte Apps (1.5).
+Offen: angeheftete Verknüpfungen/Widgets anderer Apps, privater Bereich, archivierte Apps (1.5).
 
 ## Bauen und installieren (PowerShell)
 

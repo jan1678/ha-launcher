@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -62,6 +65,15 @@ fun Modifier.editOutline(enabled: Boolean): Modifier {
 /** Bild einer Karte: ein App-Icon oder ein MDI-Symbol im farbigen Kreis. */
 data class CardImage(val bitmap: ImageBitmap? = null, val mdi: String = "help-circle-outline")
 
+/** Zähler in der Akzentfarbe, wie die Badges in der HA-Seitenleiste. */
+@Composable
+fun Badge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier.widthIn(min = 20.dp).height(20.dp).clip(CircleShape).background(LocalHaColors.current.accent).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(if (count > 99) "99+" else "$count", color = Color.White, fontSize = 11.sp, lineHeight = 11.sp) }
+}
+
 @Composable
 fun CardIcon(image: CardImage, size: Dp) {
     if (image.bitmap != null) {
@@ -76,9 +88,12 @@ fun CardIcon(image: CardImage, size: Dp) {
 
 /** Icon mit Name darunter. */
 @Composable
-fun IconCell(image: CardImage, label: String, modifier: Modifier = Modifier) {
+fun IconCell(image: CardImage, label: String, modifier: Modifier = Modifier, badge: Int = 0) {
     Column(modifier.fillMaxSize().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CardIcon(image, 56.dp)
+        Box {
+            CardIcon(image, 56.dp)
+            if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp))
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             label,
@@ -94,16 +109,17 @@ fun IconCell(image: CardImage, label: String, modifier: Modifier = Modifier) {
 
 /** Kachel wie die HA-„tile“-Karte. */
 @Composable
-fun TileCell(image: CardImage, label: String, detail: String) {
+fun TileCell(image: CardImage, label: String, detail: String, badge: Int = 0) {
     val ha = LocalHaColors.current
     HaCard(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             CardIcon(image, 36.dp)
             Spacer(Modifier.width(10.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = ha.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = ha.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (badge > 0) Badge(badge)
         }
     }
 }

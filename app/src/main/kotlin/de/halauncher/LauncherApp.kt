@@ -75,6 +75,7 @@ fun LauncherApp(
     repository: AppRepository,
     layout: LayoutStore,
     widgets: Widgets,
+    notifications: Notifications,
     onAddWidget: (String, AppWidgetProviderInfo) -> Unit,
     mode: ThemeMode,
     onModeChange: (ThemeMode) -> Unit,
@@ -147,7 +148,7 @@ fun LauncherApp(
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        drawerContent = { Sidebar(drawer, data.pages, current, onSelect = { open(it) }, onAddPage = ::addPage) },
+        drawerContent = { Sidebar(drawer, data.pages, current, notifications.badges.values.sum(), onSelect = { open(it) }, onAddPage = ::addPage) },
     ) {
         val page = data.pages.firstOrNull { it.id == current }
         val title = page?.title ?: when (current) {
@@ -272,6 +273,7 @@ fun LauncherApp(
                                 apps = appsByKey,
                                 repository = repository,
                                 widgets = widgets,
+                                notifications = notifications,
                                 edit = edit,
                                 showHomeHint = !isDefaultHome && current == start && index == 0,
                                 actions = DashboardActions(
@@ -281,6 +283,7 @@ fun LauncherApp(
                                             is Card.Folder -> sheet = Sheet.OpenFolder(card.id)
                                             is Card.Shortcut -> repository.launchShortcut(card)
                                             is Card.Widget -> Unit
+                                            is Card.Latest -> open(NOTES)
                                         }
                                     },
                                     menu = { card ->
@@ -302,12 +305,12 @@ fun LauncherApp(
                         }
                     } else {
                         when (current) {
-                            APPS -> AppsScreen(repository.apps, data, focusSearch, onApp, appMenu) { repository.openStore() }
+                            APPS -> AppsScreen(repository.apps, data, notifications.badges, focusSearch, onApp, appMenu) { repository.openStore() }
                             SETTINGS -> SettingsScreen(
                                 mode, onModeChange, isDefaultHome, onRequestHome, { repository.openAndroidSettings(it) },
                                 repository.apps, data,
                             ) { key -> layout.update { it.copy(hidden = it.hidden - key) } }
-                            NOTES -> NotificationsScreen()
+                            NOTES -> NotificationsScreen(notifications, repository.apps, data)
                         }
                     }
                 }
@@ -326,7 +329,7 @@ fun LauncherApp(
             ) {
                 SheetContent(
                     shown,
-                    SheetEnvironment(layout, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
+                    SheetEnvironment(layout, notifications.badges, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
                 )
             }
         }
@@ -373,7 +376,7 @@ private fun OverflowMenu(entries: List<Pair<String, () -> Unit>>) {
 }
 
 @Composable
-private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
+private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, noteCount: Int, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
     val ha = LocalHaColors.current
     ModalDrawerSheet(
         drawerState = drawer,
@@ -391,18 +394,18 @@ private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, onS
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pages.forEach { SidebarItem(it.icon, it.title, current == it.id) { onSelect(it.id) } }
                 SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
-                SidebarItem("plus", "Seite hinzufügen", false, onAddPage)
+                SidebarItem("plus", "Seite hinzufügen", false, onClick = onAddPage)
             }
             HorizontalDivider(color = ha.divider)
             SidebarItem("cog", "Einstellungen", current == SETTINGS) { onSelect(SETTINGS) }
-            SidebarItem("bell", "Benachrichtigungen", current == NOTES) { onSelect(NOTES) }
+            SidebarItem("bell", "Benachrichtigungen", current == NOTES, noteCount) { onSelect(NOTES) }
             SidebarItem("account-circle", "Benutzer", false) { onSelect(SETTINGS) }
         }
     }
 }
 
 @Composable
-private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SidebarItem(icon: String, label: String, selected: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val ha = LocalHaColors.current
     Row(
         Modifier.padding(horizontal = 4.dp, vertical = 2.dp).fillMaxWidth().height(48.dp)
@@ -421,5 +424,6 @@ private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick:
             color = if (selected) ha.primary else ha.text,
             maxLines = 1,
         )
+        if (badge > 0) Badge(badge)
     }
 }

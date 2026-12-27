@@ -80,6 +80,7 @@ fun DashboardView(
     apps: Map<String, AppEntry>,
     repository: AppRepository,
     widgets: Widgets,
+    notifications: Notifications,
     edit: Boolean,
     showHomeHint: Boolean,
     actions: DashboardActions,
@@ -113,7 +114,7 @@ fun DashboardView(
                 SectionGrid(section.cards.map(::span), Modifier.fillMaxWidth()) {
                     section.cards.forEach { card ->
                         key(card.id) {
-                            CardSlot(card, layout, apps, repository, widgets, edit, drag, actions)
+                            CardSlot(card, layout, apps, repository, widgets, notifications, edit, drag, actions)
                         }
                     }
                 }
@@ -130,6 +131,7 @@ private fun span(card: Card): Span {
         is Card.Folder -> card.style
         is Card.Shortcut -> card.style
         is Card.Widget -> return Span(card.columns, card.rows)
+        is Card.Latest -> return Span(12, 3)
     }
     return if (style == CardStyle.ICON) Span(3, 2) else Span(6, 1)
 }
@@ -141,6 +143,7 @@ private fun CardSlot(
     apps: Map<String, AppEntry>,
     repository: AppRepository,
     widgets: Widgets,
+    notifications: Notifications,
     edit: Boolean,
     drag: DragState,
     actions: DashboardActions,
@@ -179,7 +182,10 @@ private fun CardSlot(
         } else {
             val click = if (edit) Modifier else Modifier.clip(CardShape)
                 .combinedClickable(onClick = { actions.open(card) }, onLongClick = { actions.menu(card) })
-            Box(Modifier.fillMaxSize().then(click)) { CardContent(card, layout, apps, repository, edit) }
+            Box(Modifier.fillMaxSize().then(click)) {
+                if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
+                else CardContent(card, layout, apps, repository, notifications.badges, edit)
+            }
             if (edit) {
                 // Eine Schicht darüber übernimmt Antippen und Ziehen.
                 Box(
@@ -194,7 +200,15 @@ private fun CardSlot(
 }
 
 @Composable
-private fun CardContent(card: Card, layout: LayoutData, apps: Map<String, AppEntry>, repository: AppRepository, edit: Boolean) {
+private fun CardContent(
+    card: Card,
+    layout: LayoutData,
+    apps: Map<String, AppEntry>,
+    repository: AppRepository,
+    badges: Map<String, Int>,
+    edit: Boolean,
+) {
+    var badge = 0
     var label = ""
     var detail = ""
     var image = CardImage()
@@ -205,6 +219,7 @@ private fun CardContent(card: Card, layout: LayoutData, apps: Map<String, AppEnt
             style = card.style
             if (app != null) {
                 label = layout.label(app)
+                badge = badges[app.owner()] ?: 0
                 image = layout.image(app)
                 detail = "App"
             } else if (edit) {
@@ -218,6 +233,7 @@ private fun CardContent(card: Card, layout: LayoutData, apps: Map<String, AppEnt
             label = card.title
             image = CardImage(mdi = card.icon)
             val count = card.apps.count { it in apps }
+            badge = card.apps.mapNotNull { apps[it]?.owner() }.distinct().sumOf { badges[it] ?: 0 }
             detail = if (count == 1) "1 App" else "$count Apps"
         }
         is Card.Shortcut -> {
@@ -227,9 +243,9 @@ private fun CardContent(card: Card, layout: LayoutData, apps: Map<String, AppEnt
             image = CardImage(entry?.icon, "open-in-new")
             detail = "Verknüpfung"
         }
-        is Card.Widget -> return
+        is Card.Widget, is Card.Latest -> return
     }
-    if (style == CardStyle.ICON) IconCell(image, label) else TileCell(image, label, detail)
+    if (style == CardStyle.ICON) IconCell(image, label, badge = badge) else TileCell(image, label, detail, badge)
 }
 
 /** Name und Bild einer App, mit den eigenen Anpassungen. */

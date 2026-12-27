@@ -10,6 +10,7 @@ class LayoutFileTest {
         Card.Folder("f", "Medien: \"laut\" #1", "folder-play", listOf("b.pkg/b.Other\$Inner#10")),
         Card.Shortcut("s", "c.pkg", "neu", 0, "Neue Nachricht"),
         Card.Widget("w", 7, 12, 3),
+        Card.Latest("n"),
     )
     private val layout = LayoutData(
         pages = listOf(
@@ -58,11 +59,11 @@ class LayoutFileTest {
     @Test
     fun dragReordersInBothDirectionsAndAcrossSections() {
         fun ids(data: LayoutData, section: String) = data.sections.first { it.id == section }.cards.map { it.id }
-        assertEquals(listOf("f", "s", "a", "w"), ids(layout.dropOnCard("a", "s"), "x"))
-        assertEquals(listOf("w", "a", "f", "s"), ids(layout.dropOnCard("w", "a"), "x"))
+        assertEquals(listOf("f", "s", "a", "w", "n"), ids(layout.dropOnCard("a", "s"), "x"))
+        assertEquals(listOf("w", "a", "f", "s", "n"), ids(layout.dropOnCard("w", "a"), "x"))
         val split = layout.moveCardToSection("w", "y").dropOnCard("a", "w")
         assertEquals(listOf("a", "w"), ids(split, "y"))
-        assertEquals(listOf("f", "s"), ids(split, "x"))
+        assertEquals(listOf("f", "s", "n"), ids(split, "x"))
     }
 
     @Test

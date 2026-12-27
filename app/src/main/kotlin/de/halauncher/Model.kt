@@ -28,6 +28,9 @@ sealed interface Card {
     ) : Card
 
     data class Widget(override val id: String, val widgetId: Int, val columns: Int, val rows: Int) : Card
+
+    /** Die neuesten Benachrichtigungen. */
+    data class Latest(override val id: String) : Card
 }
 
 data class Section(val id: String, val title: String, val icon: String = "star", val cards: List<Card> = emptyList())
