@@ -1,0 +1,279 @@
+package de.halauncher
+
+import android.appwidget.AppWidgetProviderInfo
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+
+/** Alles, was die Blätter am unteren Rand brauchen. */
+class SheetEnvironment(
+    val store: LayoutStore,
+    val repository: AppRepository,
+    val widgets: Widgets,
+    val show: (Sheet?) -> Unit,
+    val ask: (Dialog) -> Unit,
+    val hint: (String) -> Unit,
+    val addWidget: (String, AppWidgetProviderInfo) -> Unit,
+)
+
+@Composable
+fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
+    val data = env.store.data
+    val apps = env.repository.apps
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    fun change(edit: (LayoutData) -> LayoutData) = env.store.update(edit)
+    fun close() = env.show(null)
+
+    /** Abschnitt wählen und dort etwas ablegen. */
+    fun chooseSection(title: String, onPick: (String) -> Unit) = env.show(Sheet.ChooseSection(title, onPick))
+
+    when (sheet) {
+        is Sheet.AppMenu -> {
+            val app = byKey[sheet.app] ?: return
+            val name = data.label(app)
+            val shortcuts = remember(app.key) { env.repository.shortcuts(app) }
+            SheetMenu(name) {
+                shortcuts.forEach { entry ->
+                    SheetAction(
+                        "arrow-top-right", entry.label,
+                        trailing = {
+                            MdiButton("plus", "${entry.label} auf eine Ansicht legen", {
+                                chooseSection(entry.label) { section ->
+                                    val serial = env.repository.userSerial(entry.info.userHandle)
+                                    change { it.addCard(section, Card.Shortcut(newId(), entry.info.`package`, entry.info.id, serial, entry.label)) }
+                                    env.hint("Verknüpfung hinzugefügt")
+                                }
+                            })
+                        },
+                    ) { close(); env.repository.launchShortcut(entry.info) }
+                }
+                SheetAction("information-outline", "App-Info") { close(); env.repository.showInfo(app) }
+                SheetAction("view-dashboard-edit", "Auf eine Ansicht legen") {
+                    chooseSection(name) { section ->
+                        change { it.addCard(section, Card.App(newId(), app.key)) }
+                        env.hint("$name hinzugefügt")
+                    }
+                }
+                SheetAction("pencil", "Umbenennen") {
+                    close()
+                    env.ask(Dialog.Name("App umbenennen (leer = Originalname)", name) { text -> change { it.rename(app.key, text) } })
+                }
+                SheetAction("emoticon-outline", "Symbol ändern") {
+                    env.show(Sheet.PickIcon { icon -> change { it.copy(icons = it.icons + (app.key to icon)) } })
+                }
+                if (app.key in data.icons) {
+                    SheetAction("restore", "Original-Symbol") { close(); change { it.copy(icons = it.icons - app.key) } }
+                }
+                val hidden = app.key in data.hidden
+                SheetAction(if (hidden) "eye-outline" else "eye-off-outline", if (hidden) "Einblenden" else "Ausblenden") {
+                    close()
+                    change { it.copy(hidden = if (hidden) it.hidden - app.key else it.hidden + app.key) }
+                    if (!hidden) env.hint("Ausgeblendet. Wieder einblenden in den Einstellungen.")
+                }
+                sheet.cardId?.let { cardId ->
+                    SheetAction("close", "Aus dieser Ansicht entfernen") { close(); change { it.removeCard(cardId) } }
+                }
+                if (!app.isSystem) SheetAction("delete-outline", "Deinstallieren") { close(); env.repository.uninstall(app) }
+            }
+        }
+
+        is Sheet.CardMenu -> {
+            val card = data.card(sheet.cardId) ?: return
+            val (title, style) = when (card) {
+                is Card.App -> (byKey[card.app]?.let(data::label) ?: "App") to card.style
+                is Card.Folder -> card.title to card.style
+                is Card.Shortcut -> card.label to card.style
+                is Card.Widget -> "Widget" to null
+            }
+            SheetMenu(title) {
+                if (card is Card.Folder) {
+                    SheetAction("apps", "Apps auswählen") { env.show(Sheet.FolderApps(card.id)) }
+                    SheetAction("pencil", "Umbenennen") {
+                        close()
+                        env.ask(Dialog.Name("Ordner umbenennen", card.title) { text ->
+                            if (text.isNotEmpty()) change { it.updateCard(card.copy(title = text)) }
+                        })
+                    }
+                    SheetAction("emoticon-outline", "Symbol ändern") {
+                        env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
+                    }
+                }
+                if (style != null) {
+                    val other = if (style == CardStyle.ICON) CardStyle.TILE else CardStyle.ICON
+                    SheetAction("view-grid-outline", if (other == CardStyle.TILE) "Als Kachel darstellen" else "Als Icon darstellen") {
+                        close()
+                        change {
+                            it.updateCard(
+                                when (card) {
+                                    is Card.App -> card.copy(style = other)
+                                    is Card.Folder -> card.copy(style = other)
+                                    is Card.Shortcut -> card.copy(style = other)
+                                    is Card.Widget -> card
+                                },
+                            )
+                        }
+                    }
+                }
+                SheetAction("arrow-left", "Nach vorn") { change { it.shiftCard(card.id, -1) } }
+                SheetAction("arrow-right", "Nach hinten") { change { it.shiftCard(card.id, 1) } }
+                SheetAction("folder-move-outline", "In anderen Abschnitt") {
+                    chooseSection("Verschieben nach") { section -> change { it.moveCardToSection(card.id, section) } }
+                }
+                SheetAction("delete-outline", "Von der Ansicht entfernen") { close(); change { it.removeCard(card.id) } }
+            }
+        }
+
+        is Sheet.OpenFolder -> {
+            val folder = data.card(sheet.cardId) as? Card.Folder ?: return
+            val content = folder.apps.mapNotNull { byKey[it] }
+            SheetTitle(folder.title)
+            if (content.isEmpty()) {
+                SheetAction("plus", "Apps auswählen") { env.show(Sheet.FolderApps(folder.id)) }
+                Box(Modifier.height(32.dp))
+            } else {
+                LazyVerticalGrid(GridCells.Fixed(4), Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+                    items(content, key = { it.key }) { app ->
+                        IconCell(
+                            data.image(app), data.label(app),
+                            Modifier.height(104.dp).clip(CardShape).combinedClickable(
+                                onClick = { close(); env.repository.launch(app) },
+                                onLongClick = { env.show(Sheet.AppMenu(app.key, null)) },
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        is Sheet.FolderApps -> {
+            val folder = data.card(sheet.cardId) as? Card.Folder ?: return
+            AppPicker(apps, data, folder.apps) { app ->
+                val selected = if (app.key in folder.apps) folder.apps - app.key else folder.apps + app.key
+                change { it.updateCard(folder.copy(apps = selected)) }
+            }
+        }
+
+        is Sheet.AddCard -> SheetMenu("Karte hinzufügen") {
+            SheetAction("apps", "App") { env.show(Sheet.PickApp(sheet.sectionId)) }
+            SheetAction("widgets-outline", "Android-Widget") { env.show(Sheet.PickWidget(sheet.sectionId)) }
+            SheetAction("folder-outline", "Ordner") {
+                close()
+                env.ask(Dialog.Name("Neuer Ordner", "Ordner") { text ->
+                    val folder = Card.Folder(newId(), text.ifEmpty { "Ordner" })
+                    change { it.addCard(sheet.sectionId, folder) }
+                    env.show(Sheet.FolderApps(folder.id))
+                })
+            }
+            Text(
+                "Verknüpfungen: App lange drücken und bei der Verknüpfung auf + tippen.",
+                Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                color = LocalHaColors.current.secondaryText,
+            )
+        }
+
+        is Sheet.PickApp -> AppPicker(apps, data) { app -> close(); change { it.addCard(sheet.sectionId, Card.App(newId(), app.key)) } }
+
+        is Sheet.PickWidget -> WidgetPicker(env.widgets) { close(); env.addWidget(sheet.sectionId, it.info) }
+
+        is Sheet.PickIcon -> IconPicker { close(); sheet.onPick(it) }
+
+        is Sheet.ChooseSection -> SheetMenu(sheet.title) {
+            data.pages.forEach { page ->
+                page.views.forEach { view ->
+                    view.sections.forEach { section ->
+                        SheetAction(page.icon, "${page.title} › ${view.title} › ${section.title}") { close(); sheet.onPick(section.id) }
+                    }
+                }
+            }
+        }
+
+        is Sheet.SectionMenu -> {
+            val section = data.sections.firstOrNull { it.id == sheet.sectionId } ?: return
+            val view = data.views.first { section in it.sections }
+            fun shift(by: Int) = change { it.updateView(view.id) { v -> v.copy(sections = v.sections.shifted(section, by)) } }
+            SheetMenu("Abschnitt ${section.title}") {
+                SheetAction("pencil", "Umbenennen") {
+                    close()
+                    env.ask(Dialog.Name("Abschnitt umbenennen", section.title) { text ->
+                        change { it.updateSection(section.id) { s -> s.copy(title = text) } }
+                    })
+                }
+                SheetAction("emoticon-outline", "Symbol ändern") {
+                    env.show(Sheet.PickIcon { icon -> change { it.updateSection(section.id) { s -> s.copy(icon = icon) } } })
+                }
+                SheetAction("arrow-up", "Nach oben") { shift(-1) }
+                SheetAction("arrow-down", "Nach unten") { shift(1) }
+                SheetAction("delete-outline", "Abschnitt löschen") {
+                    close()
+                    if (section.cards.isEmpty()) {
+                        change { it.removeSection(section.id) }
+                    } else {
+                        env.ask(Dialog.Confirm("Abschnitt löschen?", "Alle Karten darin werden von der Ansicht entfernt, auch Widgets.") {
+                            change { it.removeSection(section.id) }
+                        })
+                    }
+                }
+            }
+        }
+
+        is Sheet.ViewMenu -> {
+            val view = data.views.firstOrNull { it.id == sheet.viewId } ?: return
+            val page = data.pages.first { view in it.views }
+            fun shift(by: Int) = change { it.updatePage(page.id) { p -> p.copy(views = p.views.shifted(view, by)) } }
+            SheetMenu("Ansicht ${view.title}") {
+                SheetAction("pencil", "Umbenennen") {
+                    close()
+                    env.ask(Dialog.Name("Ansicht umbenennen", view.title) { text ->
+                        if (text.isNotEmpty()) change { it.updateView(view.id) { v -> v.copy(title = text) } }
+                    })
+                }
+                SheetAction("arrow-left", "Nach links") { shift(-1) }
+                SheetAction("arrow-right", "Nach rechts") { shift(1) }
+                if (page.views.size > 1) {
+                    SheetAction("delete-outline", "Ansicht löschen") {
+                        close()
+                        env.ask(Dialog.Confirm("Ansicht „${view.title}“ löschen?", "Abschnitte, Karten und Widgets darin werden entfernt.") {
+                            change { it.removeView(view.id) }
+                        })
+                    }
+                }
+            }
+        }
+
+        is Sheet.PageMenu -> {
+            val page = data.pages.firstOrNull { it.id == sheet.pageId } ?: return
+            fun shift(by: Int) = change { it.copy(pages = it.pages.shifted(page, by)) }
+            SheetMenu("Seite ${page.title}") {
+                SheetAction("pencil", "Umbenennen") {
+                    close()
+                    env.ask(Dialog.Name("Seite umbenennen", page.title) { text ->
+                        if (text.isNotEmpty()) change { it.updatePage(page.id) { p -> p.copy(title = text) } }
+                    })
+                }
+                SheetAction("emoticon-outline", "Symbol ändern") {
+                    env.show(Sheet.PickIcon { icon -> change { it.updatePage(page.id) { p -> p.copy(icon = icon) } } })
+                }
+                SheetAction("arrow-up", "In der Seitenleiste nach oben") { shift(-1) }
+                SheetAction("arrow-down", "In der Seitenleiste nach unten") { shift(1) }
+                if (data.pages.size > 1) {
+                    SheetAction("delete-outline", "Seite löschen") {
+                        close()
+                        env.ask(Dialog.Confirm("Seite „${page.title}“ löschen?", "Alle Ansichten, Karten und Widgets darin werden entfernt.") {
+                            change { it.removePage(page.id) }
+                        })
+                    }
+                }
+            }
+        }
+    }
+}

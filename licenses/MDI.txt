@@ -1,0 +1,2 @@
+Material Design Icons (@mdi/font 7.4.47), https://pictogrammers.com/docs/library/mdi/
+Lizenz laut npm-Paket: Apache-2.0 (Schrift und Icons: Pictogrammers Free License).

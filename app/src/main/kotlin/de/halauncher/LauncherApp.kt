@@ -1,0 +1,425 @@
+package de.halauncher
+
+import android.appwidget.AppWidgetProviderInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+private const val APPS = "apps"
+private const val SETTINGS = "settings"
+private const val NOTES = "notifications"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LauncherApp(
+    repository: AppRepository,
+    layout: LayoutStore,
+    widgets: Widgets,
+    onAddWidget: (String, AppWidgetProviderInfo) -> Unit,
+    mode: ThemeMode,
+    onModeChange: (ThemeMode) -> Unit,
+    homePresses: Int,
+    isDefaultHome: Boolean,
+    onRequestHome: () -> Unit,
+) {
+    val ha = LocalHaColors.current
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val snackbar = remember { SnackbarHostState() }
+    val appsByKey = remember(repository.apps) { repository.apps.associateBy { it.key } }
+
+    val data = layout.data
+    val start = data.pages.first().id
+    var current by rememberSaveable { mutableStateOf(start) }
+    var dialog by remember { mutableStateOf<Dialog?>(null) }
+    var edit by rememberSaveable { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+
+    fun open(id: String, search: Boolean = false) {
+        current = id
+        edit = false
+        focusSearch = search
+        scope.launch { drawer.close() }
+    }
+
+    fun hint(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+
+    // Home-Taste: zurück zur ersten Ansicht der Startseite.
+    var handledPresses by rememberSaveable { mutableIntStateOf(homePresses) }
+    LaunchedEffect(homePresses) {
+        if (homePresses != handledPresses) {
+            sheet = null
+            dialog = null
+            open(start)
+        }
+    }
+
+    // Die angezeigte Seite wurde gelöscht.
+    LaunchedEffect(data.pages) {
+        if (current !in listOf(APPS, SETTINGS, NOTES) && data.pages.none { it.id == current }) current = start
+    }
+    LaunchedEffect(Unit) { layout.problem?.let { hint(it) } }
+
+    fun addPage() {
+        scope.launch { drawer.close() }
+        dialog = Dialog.Name("Neue Seite", "") { name ->
+            val view = ViewDef(newId(), "Start", listOf(Section(newId(), "Favoriten")))
+            val page = Page(newId(), name.ifEmpty { "Neue Seite" }, "view-dashboard", listOf(view))
+            layout.update { it.copy(pages = it.pages + page) }
+            open(page.id)
+        }
+    }
+
+    val onApp: (AppEntry) -> Unit = { repository.launch(it) }
+    val appMenu: (AppEntry) -> Unit = { sheet = Sheet.AppMenu(it.key, null) }
+
+    // Als Startbildschirm darf „Zurück“ die Startseite nicht schließen.
+    BackHandler(enabled = isDefaultHome) {}
+    BackHandler(enabled = current != start && !drawer.isOpen) { open(start) }
+    BackHandler(enabled = edit && !drawer.isOpen) { edit = false }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = { Sidebar(drawer, data.pages, current, onSelect = { open(it) }, onAddPage = ::addPage) },
+    ) {
+        val page = data.pages.firstOrNull { it.id == current }
+        val title = page?.title ?: when (current) {
+            APPS -> "Apps"
+            SETTINGS -> "Einstellungen"
+            else -> "Benachrichtigungen"
+        }
+        key(current) {
+            val views = page?.views.orEmpty()
+            val pager = rememberPagerState { views.size }
+            val shownView = views.getOrNull(pager.currentPage.coerceAtMost(views.lastIndex))
+
+            fun addSection() {
+                val view = shownView ?: return
+                dialog = Dialog.Name("Neuer Abschnitt", "") { name ->
+                    val section = Section(newId(), name.ifEmpty { "Abschnitt" })
+                    layout.update { it.updateView(view.id) { v -> v.copy(sections = v.sections + section) } }
+                }
+            }
+
+            fun addView() {
+                val owner = page ?: return
+                dialog = Dialog.Name("Neue Ansicht", "") { name ->
+                    val view = ViewDef(newId(), name.ifEmpty { "Ansicht" }, listOf(Section(newId(), "Favoriten")))
+                    layout.update { it.updatePage(owner.id) { p -> p.copy(views = p.views + view) } }
+                    scope.launch { pager.animateScrollToPage(views.size) }
+                }
+            }
+
+            /** Widget aus dem Menü: in den ersten Abschnitt der Ansicht, notfalls in einen neuen. */
+            fun addWidgetToView() {
+                val view = shownView ?: return
+                val section = view.sections.firstOrNull() ?: Section(newId(), "Widgets", "widgets-outline").also { created ->
+                    layout.update { it.updateView(view.id) { v -> v.copy(sections = listOf(created)) } }
+                }
+                sheet = Sheet.PickWidget(section.id)
+            }
+            LaunchedEffect(homePresses) {
+                if (homePresses != handledPresses) {
+                    handledPresses = homePresses
+                    if (views.isNotEmpty()) pager.scrollToPage(0)
+                }
+            }
+            Scaffold(
+                containerColor = ha.background,
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = {
+                    Column(Modifier.background(ha.card).statusBarsPadding()) {
+                        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MdiButton("menu", "Seitenleiste öffnen", { scope.launch { drawer.open() } })
+                            Text(
+                                if (edit) "Bearbeiten" else title,
+                                fontSize = 20.sp,
+                                color = ha.text,
+                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                            )
+                            if (page != null) {
+                                if (edit) {
+                                    MdiButton("check", "Bearbeiten beenden", { edit = false }, ha.primary)
+                                } else {
+                                    MdiButton("magnify", "Apps suchen", { open(APPS, search = true) })
+                                    MdiButton("pencil", "Seite bearbeiten", { edit = true })
+                                }
+                                OverflowMenu(
+                                    if (edit) {
+                                        listOf<Pair<String, () -> Unit>>(
+                                            "Abschnitt hinzufügen" to ::addSection,
+                                            "Ansicht hinzufügen" to ::addView,
+                                            "Ansicht bearbeiten" to { shownView?.let { sheet = Sheet.ViewMenu(it.id) } },
+                                            "Seite hinzufügen" to ::addPage,
+                                            "Seite bearbeiten" to { sheet = Sheet.PageMenu(page.id) },
+                                        )
+                                    } else {
+                                        listOf<Pair<String, () -> Unit>>(
+                                            "Widget hinzufügen" to ::addWidgetToView,
+                                            "Einstellungen" to { open(SETTINGS) },
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        if (views.size > 1) {
+                            SecondaryScrollableTabRow(
+                                selectedTabIndex = pager.currentPage.coerceAtMost(views.lastIndex),
+                                containerColor = ha.card,
+                                edgePadding = 8.dp,
+                                divider = {},
+                            ) {
+                                views.forEachIndexed { index, view ->
+                                    Tab(
+                                        selected = index == pager.currentPage,
+                                        onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                                        text = { Text(view.title) },
+                                        selectedContentColor = ha.primary,
+                                        unselectedContentColor = ha.secondaryText,
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = ha.divider)
+                    }
+                },
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    if (page != null) {
+                        // Wischen: nach rechts auf der ersten Ansicht öffnet die Seitenleiste, nach oben die Suche.
+                        val threshold = with(LocalDensity.current) { 64.dp.toPx() }
+                        val swipeRight = remember(pager, drawer) {
+                            SwipeAction(threshold, { if (pager.currentPage == 0) it.x else 0f }) { scope.launch { drawer.open() } }
+                        }
+                        val swipeUp = remember(pager) { SwipeAction(threshold * 2, { -it.y }) { open(APPS, search = true) } }
+                        HorizontalPager(
+                            pager,
+                            Modifier.fillMaxSize().nestedScroll(swipeRight),
+                            overscrollEffect = null,
+                            key = { views.getOrNull(it)?.id ?: it },
+                        ) { index ->
+                            val view = views.getOrNull(index) ?: return@HorizontalPager
+                            DashboardView(
+                                view = view,
+                                layout = data,
+                                apps = appsByKey,
+                                repository = repository,
+                                widgets = widgets,
+                                edit = edit,
+                                showHomeHint = !isDefaultHome && current == start && index == 0,
+                                actions = DashboardActions(
+                                    open = { card ->
+                                        when (card) {
+                                            is Card.App -> appsByKey[card.app]?.let(onApp)
+                                            is Card.Folder -> sheet = Sheet.OpenFolder(card.id)
+                                            is Card.Shortcut -> repository.launchShortcut(card)
+                                            is Card.Widget -> Unit
+                                        }
+                                    },
+                                    menu = { card ->
+                                        sheet = if (card is Card.App && card.app in appsByKey) Sheet.AppMenu(card.app, card.id)
+                                        else Sheet.CardMenu(card.id)
+                                    },
+                                    edit = { sheet = Sheet.CardMenu(it.id) },
+                                    change = { card -> layout.update { it.updateCard(card) } },
+                                    remove = { card -> layout.update { it.removeCard(card.id) } },
+                                    shift = { card, by -> layout.update { it.shiftCard(card.id, by) } },
+                                    drop = { dragged, target -> layout.update { it.dropOnCard(dragged, target) } },
+                                    addCard = { sheet = Sheet.AddCard(it.id) },
+                                    editSection = { sheet = Sheet.SectionMenu(it.id) },
+                                    addSection = ::addSection,
+                                    requestHome = onRequestHome,
+                                ),
+                                modifier = if (edit) Modifier else Modifier.nestedScroll(swipeUp),
+                            )
+                        }
+                    } else {
+                        when (current) {
+                            APPS -> AppsScreen(repository.apps, data, focusSearch, onApp, appMenu) { repository.openStore() }
+                            SETTINGS -> SettingsScreen(
+                                mode, onModeChange, isDefaultHome, onRequestHome, { repository.openAndroidSettings(it) },
+                                repository.apps, data,
+                            ) { key -> layout.update { it.copy(hidden = it.hidden - key) } }
+                            NOTES -> NotificationsScreen()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    sheet?.let { shown ->
+        // Blätter mit Suchfeld oder langer Liste öffnen gleich in voller Höhe.
+        val full = shown !is Sheet.CardMenu && shown !is Sheet.AddCard
+        key(shown::class) {
+            ModalBottomSheet(
+                onDismissRequest = { sheet = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = full),
+                containerColor = ha.card,
+            ) {
+                SheetContent(
+                    shown,
+                    SheetEnvironment(layout, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
+                )
+            }
+        }
+    }
+
+    dialog?.let { LauncherDialog(it) { dialog = null } }
+}
+
+/** Löst einmal je Geste aus, wenn der nicht verbrauchte Weg in eine Richtung die Schwelle erreicht. */
+private class SwipeAction(
+    private val threshold: Float,
+    private val along: (Offset) -> Float,
+    private val action: () -> Unit,
+) : NestedScrollConnection {
+    private var distance = 0f
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        val step = along(available)
+        if (source == NestedScrollSource.UserInput && step > 0f) {
+            val before = distance
+            distance += step
+            if (before < threshold && distance >= threshold) action()
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        distance = 0f
+        return Velocity.Zero
+    }
+}
+
+@Composable
+private fun OverflowMenu(entries: List<Pair<String, () -> Unit>>) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        MdiButton("dots-vertical", "Weitere Optionen", { expanded = true })
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            entries.forEach { (label, action) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; action() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sidebar(drawer: DrawerState, pages: List<Page>, current: String, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
+    val ha = LocalHaColors.current
+    ModalDrawerSheet(
+        drawerState = drawer,
+        modifier = Modifier.width(256.dp),
+        drawerShape = RoundedCornerShape(0.dp),
+        drawerContainerColor = ha.card,
+        windowInsets = WindowInsets(0.dp),
+    ) {
+        Column(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                MdiButton("menu-open", "Seitenleiste schließen", { onSelect(current) })
+                Text("HA Launcher", Modifier.padding(start = 12.dp), fontSize = 20.sp, color = ha.text)
+            }
+            HorizontalDivider(color = ha.divider)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                pages.forEach { SidebarItem(it.icon, it.title, current == it.id) { onSelect(it.id) } }
+                SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
+                SidebarItem("plus", "Seite hinzufügen", false, onAddPage)
+            }
+            HorizontalDivider(color = ha.divider)
+            SidebarItem("cog", "Einstellungen", current == SETTINGS) { onSelect(SETTINGS) }
+            SidebarItem("bell", "Benachrichtigungen", current == NOTES) { onSelect(NOTES) }
+            SidebarItem("account-circle", "Benutzer", false) { onSelect(SETTINGS) }
+        }
+    }
+}
+
+@Composable
+private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    val ha = LocalHaColors.current
+    Row(
+        Modifier.padding(horizontal = 4.dp, vertical = 2.dp).fillMaxWidth().height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) ha.primary.copy(alpha = 0.12f) else ha.card)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MdiIcon(icon, tint = if (selected) ha.primary else ha.secondaryText)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            Modifier.weight(1f),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) ha.primary else ha.text,
+            maxLines = 1,
+        )
+    }
+}

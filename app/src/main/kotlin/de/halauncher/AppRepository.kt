@@ -1,0 +1,203 @@
+package de.halauncher
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.os.UserManager
+import android.provider.MediaStore
+import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class AppEntry(
+    val key: String,
+    val label: String,
+    val component: ComponentName,
+    val user: UserHandle,
+    val icon: ImageBitmap,
+    val isSystem: Boolean,
+)
+
+/** Installierte Apps aller sichtbaren Profile, bleibt bei Installationen aktuell. */
+class AppRepository(private val context: Context) {
+    private val launcherApps = context.getSystemService(LauncherApps::class.java)
+    private val userManager = context.getSystemService(UserManager::class.java)
+    private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private var loading: Job? = null
+
+    var apps by mutableStateOf(emptyList<AppEntry>())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+
+    init {
+        launcherApps.registerCallback(
+            object : LauncherApps.Callback() {
+                override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
+                override fun onPackageRemoved(packageName: String, user: UserHandle) = reload()
+                override fun onPackageChanged(packageName: String, user: UserHandle) = reload()
+                override fun onPackagesAvailable(names: Array<String>, user: UserHandle, replacing: Boolean) = reload()
+                override fun onPackagesUnavailable(names: Array<String>, user: UserHandle, replacing: Boolean) = reload()
+            },
+            Handler(Looper.getMainLooper()),
+        )
+        reload()
+    }
+
+    fun reload() {
+        loading?.cancel()
+        loading = scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                launcherApps.profiles.flatMap { user ->
+                    val serial = userManager.getSerialNumberForUser(user)
+                    launcherApps.getActivityList(null, user)
+                        .filter { it.componentName.packageName != context.packageName }
+                        .map { ensureActive(); entry(it, serial) }
+                }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            }
+            apps = result
+            loaded = true
+        }
+    }
+
+    private fun entry(info: LauncherActivityInfo, userSerial: Long): AppEntry {
+        return AppEntry(
+            key = "${info.componentName.flattenToShortString()}#$userSerial",
+            label = info.label.toString(),
+            component = info.componentName,
+            user = info.user,
+            icon = toBitmap(info.getBadgedIcon(0)),
+            isSystem = info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+        )
+    }
+
+    private fun toBitmap(drawable: Drawable): ImageBitmap {
+        val size = (56 * context.resources.displayMetrics.density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        drawable.apply { setBounds(0, 0, size, size) }.draw(Canvas(bitmap))
+        return bitmap.asImageBitmap()
+    }
+
+    fun launch(app: AppEntry) = safely { launcherApps.startMainActivity(app.component, app.user, null, null) }
+
+    class ShortcutEntry(val info: ShortcutInfo, val label: String, val icon: ImageBitmap?)
+
+    /** Verknüpfungen gibt es nur, wenn der Launcher der Startbildschirm ist. */
+    fun shortcuts(app: AppEntry): List<ShortcutEntry> = runCatching {
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(app.component.packageName)
+            .setActivity(app.component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        launcherApps.getShortcuts(query, app.user).orEmpty().filter { it.isEnabled }.sortedBy { it.rank }.map(::shortcutEntry)
+    }.getOrDefault(emptyList())
+
+    /** Eine auf einer Ansicht abgelegte Verknüpfung. */
+    fun shortcut(card: Card.Shortcut): ShortcutEntry? = runCatching {
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(card.packageName)
+            .setShortcutIds(listOf(card.shortcutId))
+            .setQueryFlags(
+                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+            )
+        val user = userManager.getUserForSerialNumber(card.user) ?: return null
+        launcherApps.getShortcuts(query, user)?.firstOrNull()?.let(::shortcutEntry)
+    }.getOrNull()
+
+    private fun shortcutEntry(info: ShortcutInfo) = ShortcutEntry(
+        info,
+        (info.shortLabel ?: info.longLabel ?: info.id).toString(),
+        launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi)?.let { toBitmap(it) },
+    )
+
+    fun userSerial(user: UserHandle) = userManager.getSerialNumberForUser(user)
+
+    fun launchShortcut(info: ShortcutInfo) = safely { launcherApps.startShortcut(info, null, null) }
+
+    fun launchShortcut(card: Card.Shortcut) = safely {
+        val user = requireNotNull(userManager.getUserForSerialNumber(card.user))
+        launcherApps.startShortcut(card.packageName, card.shortcutId, null, null, user)
+    }
+
+    /** Angeheftete Verknüpfungen bleiben erhalten, auch wenn die App sie nicht mehr anbietet. */
+    fun pinShortcuts(before: LayoutData, after: LayoutData) {
+        fun grouped(layout: LayoutData) = layout.cards.filterIsInstance<Card.Shortcut>()
+            .groupBy({ it.packageName to it.user }, { it.shortcutId })
+        val old = grouped(before)
+        val new = grouped(after)
+        (old.keys + new.keys).filter { old[it] != new[it] }.forEach { key ->
+            runCatching {
+                val user = userManager.getUserForSerialNumber(key.second) ?: return@forEach
+                launcherApps.pinShortcuts(key.first, new[key].orEmpty().distinct(), user)
+            }.onFailure { Log.w("HaLauncher", "Anheften fehlgeschlagen", it) }
+        }
+    }
+
+    fun showInfo(app: AppEntry) = safely { launcherApps.startAppDetailsActivity(app.component, app.user, null, null) }
+
+    /** Android zeigt selbst den Bestätigungsdialog. */
+    fun uninstall(app: AppEntry) = safely {
+        context.startActivity(
+            Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null))
+                .putExtra(Intent.EXTRA_USER, app.user)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    fun openStore() = safely {
+        context.startActivity(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MARKET)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    fun openAndroidSettings(action: String = Settings.ACTION_SETTINGS) = safely {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Vorschlag für die erste Startseite: die Standard-Apps des Geräts. */
+    fun defaultFavorites(): List<String> {
+        val intents = listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+        )
+        return intents.mapNotNull { intent ->
+            val packageName = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+            apps.firstOrNull { it.component.packageName == packageName }?.key
+        }.distinct()
+    }
+
+    private fun safely(action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            Log.w("HaLauncher", "Aktion fehlgeschlagen", e)
+            Toast.makeText(context, "Das ließ sich nicht öffnen", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
