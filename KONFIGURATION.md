@@ -16,8 +16,8 @@ settings:
   primary_color: "#009ac7"
   accent_color: "#ff9800"
   start_page: zuhause
-  icons_per_row: 4         # 3, 4 oder 6
-  row_height: 56           # 48 bis 80
+  icons_per_row: 4         # 3, 4 oder 6; gilt für Startseite, Ordner und „Apps“
+  row_height: 56           # 48 bis 80; für Kacheln und Widgets, Icons haben eine feste Höhe
   badges: true
   gestures:
     swipe_up_search: true
@@ -58,6 +58,11 @@ pages:
                 provider: com.google.android.deskclock/com.android.alarmclock.DigitalAppWidgetProvider
                 columns: 12
                 rows: 3
+              - type: link                  # öffnet eine Internetadresse
+                name: Uptime Kuma
+                url: http://192.168.0.2:3001/
+                icon: mdi:open-in-new       # optional
+                style: tile                 # optional: tile oder icon
               - type: notifications
 ```
 
@@ -105,6 +110,12 @@ musst du dich erneut anmelden, bevor die App das Token dorthin schickt.
 
 Schlösser, Garagen- und Hoftore sowie Türantriebe schaltet ein Tippen auf die Karte nie; dafür
 gibt es den Detaildialog.
+
+## Seitenleiste
+
+Die Reihenfolge unter `pages` ist die Reihenfolge in der Seitenleiste; `hidden: true` blendet eine
+Seite aus (die Startseite bleibt sichtbar). In der App: lange auf den Titel drücken für
+„Seitenleiste bearbeiten“, lange auf einen Seitennamen für „Seite bearbeiten“.
 
 ## Regeln
 

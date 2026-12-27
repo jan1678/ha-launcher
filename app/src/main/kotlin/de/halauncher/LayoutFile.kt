@@ -38,12 +38,9 @@ object LayoutFile {
                 }
             }
         }
-        root["pages"] = layout.pages.map { page ->
-            if (page.path != null) linkedMapOf("id" to page.id, "title" to page.title, "icon" to "mdi:${page.icon}", "path" to page.path)
+        fun content(page: Page): Map<String, Any> =
+            if (page.path != null) linkedMapOf("path" to page.path)
             else linkedMapOf(
-                "id" to page.id,
-                "title" to page.title,
-                "icon" to "mdi:${page.icon}",
                 "views" to page.views.map { view ->
                     linkedMapOf(
                         "title" to view.title,
@@ -57,6 +54,11 @@ object LayoutFile {
                     )
                 },
             )
+        root["pages"] = layout.pages.map { page ->
+            linkedMapOf<String, Any>("id" to page.id, "title" to page.title, "icon" to "mdi:${page.icon}").apply {
+                if (page.hidden) put("hidden", true)
+                putAll(content(page))
+            }
         }
         val settings = DumpSettings.builder()
             .setDefaultFlowStyle(FlowStyle.BLOCK)
@@ -100,6 +102,10 @@ object LayoutFile {
         is Card.Widget -> linkedMapOf<String, Any>(
             "type" to "widget", "id" to card.id, "provider" to card.provider, "columns" to card.columns, "rows" to card.rows,
         ).apply { if (card.user != 0L) put("profile", card.user) }
+        is Card.Link -> linkedMapOf(
+            "type" to "link", "name" to card.name, "url" to card.url, "icon" to "mdi:${card.icon}",
+            "style" to card.style.name.lowercase(),
+        )
         is Card.Latest -> linkedMapOf("type" to "notifications")
         is Card.Entity -> linkedMapOf<String, Any>("type" to card.kind.yaml, "entity" to card.entity).apply {
             card.name?.let { put("name", it) }
@@ -153,14 +159,15 @@ object LayoutFile {
         val pagesNode = root.need("pages")
         // Fehlende Kennungen werden aus der Position gebildet, damit gleicher Text gleiche Daten ergibt.
         val pages = pagesNode.list().mapIndexed { p, pageNode ->
-            val page = pageNode.fields("id", "title", "icon", "views", "path")
+            val page = pageNode.fields("id", "title", "icon", "views", "path", "hidden")
             val pageId = page["id"]?.text() ?: "seite-${p + 1}"
             if (!pageIds.add(pageId)) pageNode.fail("Die Seiten-Kennung „$pageId“ kommt doppelt vor")
+            val hidden = page["hidden"]?.bool() ?: false
             page["path"]?.let { node ->
                 if (page["views"] != null) node.fail("Eine Seite hat entweder „path“ oder „views“")
                 val path = node.text()
                 if (!path.startsWith("/") || path.startsWith("//")) node.fail("Der Pfad beginnt mit einem /, z. B. /lovelace/0")
-                return@mapIndexed Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", emptyList(), path)
+                return@mapIndexed Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", emptyList(), path, hidden)
             }
             val viewsNode = page.need("views")
             val views = viewsNode.list().mapIndexed { v, viewNode ->
@@ -177,7 +184,7 @@ object LayoutFile {
                 ViewDef(viewId, view.need("title").text(), sections)
             }
             if (views.isEmpty()) viewsNode.fail("Jede Seite braucht mindestens eine Ansicht")
-            Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", views)
+            Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", views, hidden = hidden)
         }
         if (pages.isEmpty()) pagesNode.fail("Es braucht mindestens eine Seite")
 
@@ -256,6 +263,12 @@ object LayoutFile {
                     f.need("label").text(), f["style"]?.oneOf(styles) ?: CardStyle.TILE,
                 )
             }
+            "link" -> {
+                val f = node.fields("type", "name", "url", "icon", "style")
+                val url = f.need("url").text()
+                if (!isWebUrl(url)) f.need("url").fail("Adresse mit http:// oder https:// angeben")
+                Card.Link(position, url, f.need("name").text(), f["icon"]?.icon() ?: "open-in-new", f["style"]?.oneOf(styles) ?: CardStyle.TILE)
+            }
             "widget" -> {
                 val f = node.fields("type", "id", "provider", "columns", "rows", "profile")
                 val id = f["id"]?.text() ?: "widget@$position"
@@ -288,7 +301,7 @@ object LayoutFile {
                 }
                 Card.Entities(position, f["title"]?.text(), rows)
             }
-            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, widget, notifications, tile, button, gauge, entities")
+            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities")
         }
     }
 

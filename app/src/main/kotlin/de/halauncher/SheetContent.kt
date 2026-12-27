@@ -99,6 +99,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 is Card.App -> (byKey[card.app]?.let(data::label) ?: "App") to card.style
                 is Card.Folder -> card.title to card.style
                 is Card.Shortcut -> card.label to card.style
+                is Card.Link -> card.name to card.style
                 is Card.Widget -> "Widget" to null
                 is Card.Latest -> "Neueste Benachrichtigungen" to null
                 is Card.Entity -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity) to null
@@ -111,6 +112,24 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                         close()
                         env.ask(Dialog.Name("Ordner umbenennen", card.title) { text ->
                             if (text.isNotEmpty()) change { it.updateCard(card.copy(title = text)) }
+                        })
+                    }
+                    SheetAction("emoticon-outline", "Symbol ändern") {
+                        env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
+                    }
+                }
+                if (card is Card.Link) {
+                    SheetAction("pencil", "Umbenennen") {
+                        close()
+                        env.ask(Dialog.Name("Link umbenennen", card.name) { text ->
+                            if (text.isNotEmpty()) change { it.updateCard(card.copy(name = text)) }
+                        })
+                    }
+                    SheetAction("open-in-new", "Adresse ändern") {
+                        close()
+                        env.ask(Dialog.Name("Adresse", card.url) { text ->
+                            if (isWebUrl(text)) change { it.updateCard(card.copy(url = text)) }
+                            else env.hint("Adresse mit http:// oder https:// angeben")
                         })
                     }
                     SheetAction("emoticon-outline", "Symbol ändern") {
@@ -142,6 +161,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                                     is Card.App -> card.copy(style = other)
                                     is Card.Folder -> card.copy(style = other)
                                     is Card.Shortcut -> card.copy(style = other)
+                                    is Card.Link -> card.copy(style = other)
                                     else -> card
                                 },
                             )
@@ -165,12 +185,12 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 SheetAction("plus", "Apps auswählen") { env.show(Sheet.FolderApps(folder.id)) }
                 Box(Modifier.height(32.dp))
             } else {
-                LazyVerticalGrid(GridCells.Fixed(4), Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+                LazyVerticalGrid(GridCells.Fixed(data.settings.iconsPerRow), Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
                     items(content, key = { it.key }) { app ->
                         IconCell(
-                            data.image(app), data.label(app),
+                            data.image(app), data.label(app), data.settings.iconsPerRow,
                             badge = env.badges[app.owner()] ?: 0,
-                            modifier = Modifier.height(104.dp).clip(CardShape).combinedClickable(
+                            modifier = Modifier.height(IconCellHeight).clip(CardShape).combinedClickable(
                                 onClick = { close(); env.repository.launch(app) },
                                 onLongClick = { env.show(Sheet.AppMenu(app.ref, null)) },
                             ),
@@ -196,6 +216,15 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             SheetAction("bell-outline", "Neueste Benachrichtigungen") {
                 close()
                 change { it.addCard(sheet.sectionId, Card.Latest(newId())) }
+            }
+            SheetAction("open-in-new", "Link") {
+                close()
+                env.ask(Dialog.Name("Adresse des Links", "https://") { url ->
+                    if (!isWebUrl(url)) env.hint("Adresse mit http:// oder https:// angeben")
+                    else env.ask(Dialog.Name("Name des Links", host(url)) { name ->
+                        change { it.addCard(sheet.sectionId, Card.Link(newId(), url, name.ifEmpty { host(url) })) }
+                    })
+                })
             }
             SheetAction("folder-outline", "Ordner") {
                 close()

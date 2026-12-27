@@ -86,18 +86,22 @@ fun CardIcon(image: CardImage, size: Dp) {
     }
 }
 
-/** Icon mit Name darunter. */
+/** Höhe einer Zelle mit Icon und Name, gleich auf Startseite, im Ordner und in „Apps“. */
+val IconCellHeight = 92.dp
+
+/** Icon mit Name darunter. Bei sechs je Zeile sind Icon und Schrift etwas kleiner. */
 @Composable
-fun IconCell(image: CardImage, label: String, modifier: Modifier = Modifier, badge: Int = 0) {
-    Column(modifier.fillMaxSize().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+fun IconCell(image: CardImage, label: String, perRow: Int, modifier: Modifier = Modifier, badge: Int = 0) {
+    val dense = perRow >= 6
+    Column(modifier.fillMaxSize().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            CardIcon(image, 56.dp)
-            if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp))
+            CardIcon(image, if (dense) 48.dp else 56.dp)
+            if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             label,
-            fontSize = 12.sp,
+            fontSize = if (dense) 11.sp else 12.sp,
             color = LocalHaColors.current.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

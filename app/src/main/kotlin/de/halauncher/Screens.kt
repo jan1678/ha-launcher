@@ -1,5 +1,8 @@
 package de.halauncher
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -90,8 +93,8 @@ fun AppsScreen(
         LazyVerticalGrid(GridCells.Fixed(layout.settings.iconsPerRow), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(shown, key = { it.key }) { app ->
                 IconCell(
-                    layout.image(app), layout.label(app),
-                    Modifier.height(104.dp).clip(CardShape).combinedClickable(onClick = { onApp(app) }, onLongClick = { onAppLong(app) }),
+                    layout.image(app), layout.label(app), layout.settings.iconsPerRow,
+                    Modifier.height(IconCellHeight).clip(CardShape).combinedClickable(onClick = { onApp(app) }, onLongClick = { onAppLong(app) }),
                     badge = badges[app.owner()] ?: 0,
                 )
             }
@@ -136,6 +139,7 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 /** Was die Einstellungsseite auslösen kann. */
 class SettingsActions(
     val theme: (ThemeMode) -> Unit,
+    val swipeUpSearch: (Boolean) -> Unit,
     val requestHome: () -> Unit,
     val androidSettings: (String) -> Unit,
     val unhide: (AppEntry) -> Unit,
@@ -191,7 +195,15 @@ fun SettingsScreen(
                         Text(it.label, color = ha.text)
                     }
                 }
-                Text("Farben, Raster, Gesten und Seitenleiste stellst du in der YAML ein.", color = ha.secondaryText, fontSize = 12.sp)
+                val swipeUp = layout.settings.swipeUpSearch
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).toggleable(swipeUp, role = Role.Switch, onValueChange = actions.swipeUpSearch),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Von unten nach oben wischen öffnet alle Apps", Modifier.weight(1f).padding(end = 12.dp), color = ha.text)
+                    Switch(checked = swipeUp, onCheckedChange = null)
+                }
+                Text("Farben, Raster und Seitenleiste stellst du in der YAML ein.", color = ha.secondaryText, fontSize = 12.sp)
             }
         }
         item {

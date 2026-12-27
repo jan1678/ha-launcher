@@ -57,6 +57,15 @@ sealed interface Card {
     /** Liste mehrerer Entitäten, wie die HA-„entities“-Karte. */
     data class Entities(override val id: String, val title: String? = null, val rows: List<EntityRow> = emptyList()) : Card
 
+    /** Öffnet eine Internetadresse. */
+    data class Link(
+        override val id: String,
+        val url: String,
+        val name: String,
+        val icon: String = "open-in-new",
+        val style: CardStyle = CardStyle.TILE,
+    ) : Card
+
     /** Die neuesten Benachrichtigungen. */
     data class Latest(override val id: String) : Card
 }
@@ -64,6 +73,12 @@ sealed interface Card {
 enum class EntityKind(val yaml: String, val label: String) {
     TILE("tile", "Kachel"), BUTTON("button", "Button"), GAUGE("gauge", "Messanzeige")
 }
+
+/** Nur Web-Adressen, keine Datei- oder Intent-Adressen. */
+fun isWebUrl(text: String) = Regex("https?://[^\\s/]\\S*").matches(text)
+
+/** Der Rechnername einer Adresse, für die zweite Zeile der Kachel. */
+fun host(url: String) = url.substringAfter("://").substringBefore('/').substringBefore('?').removePrefix("www.")
 
 data class EntityRow(val entity: String, val name: String? = null, val icon: String? = null)
 
@@ -75,7 +90,15 @@ data class HaConfig(val internalUrl: String? = null, val externalUrl: String? = 
 data class Section(val id: String, val title: String, val icon: String = "star", val cards: List<Card> = emptyList())
 data class ViewDef(val id: String, val title: String, val sections: List<Section> = emptyList())
 /** Eine Seite hat entweder eigene Ansichten oder zeigt unter [path] eine Seite aus Home Assistant. */
-data class Page(val id: String, val title: String, val icon: String, val views: List<ViewDef>, val path: String? = null)
+data class Page(
+    val id: String,
+    val title: String,
+    val icon: String,
+    val views: List<ViewDef>,
+    val path: String? = null,
+    /** Nicht in der Seitenleiste zeigen. */
+    val hidden: Boolean = false,
+)
 
 /** Alles, was sich in der Konfiguration unter „settings“ einstellen lässt. */
 data class Settings(
@@ -190,6 +213,16 @@ data class LayoutData(
     /** Die letzte Ansicht einer Seite und die letzte Seite bleiben immer erhalten. */
     fun removeView(id: String) = mapPages { p ->
         if (p.views.size > 1) p.copy(views = p.views.filterNot { it.id == id }) else p
+    }
+
+    /** Übernimmt Reihenfolge und Sichtbarkeit aus [edited]; Seiteninhalte bleiben die aktuellen. */
+    fun arrangePages(edited: List<Page>): LayoutData {
+        val position = edited.withIndex().associate { (index, page) -> page.id to index }
+        val hidden = edited.filter { it.hidden }.map { it.id }.toSet()
+        val sorted = pages.sortedBy { position[it.id] ?: edited.size }.map { it.copy(hidden = it.id in hidden) }
+        // Ohne Angabe ist die erste Seite die Startseite: beim Umsortieren soll sie dieselbe bleiben.
+        val start = startPage.id.takeIf { it != sorted.first().id } ?: settings.startPage
+        return copy(pages = sorted, settings = settings.copy(startPage = start))
     }
 
     fun removePage(id: String) = if (pages.size > 1) copy(pages = pages.filterNot { it.id == id }) else this

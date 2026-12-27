@@ -1,6 +1,9 @@
 package de.halauncher
 
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -145,6 +148,7 @@ private fun span(card: Card, iconsPerRow: Int): Span {
         is Card.App -> card.style
         is Card.Folder -> card.style
         is Card.Shortcut -> card.style
+        is Card.Link -> card.style
         is Card.Widget -> return Span(card.columns, card.rows)
         is Card.Latest -> return Span(12, 3)
         is Card.Entity -> return when (card.kind) {
@@ -154,7 +158,7 @@ private fun span(card: Card, iconsPerRow: Int): Span {
         }
         is Card.Entities -> return Span(12, (card.rows.size + if (card.title != null) 1 else 0).coerceAtLeast(1))
     }
-    return if (style == CardStyle.ICON) Span(12 / iconsPerRow, 2) else Span(6, 1)
+    return if (style == CardStyle.ICON) Span(12 / iconsPerRow, 2, IconCellHeight.value.toInt()) else Span(6, 1)
 }
 
 @Composable
@@ -173,17 +177,26 @@ private fun CardSlot(
 ) {
     val dragged = drag.card == card.id
     val current by rememberUpdatedState(card)
-    val dragModifier = Modifier.pointerInput(card.id) {
+    val currentActions by rememberUpdatedState(actions)
+    val haptic = LocalHapticFeedback.current
+    // Lange drücken und ziehen verschiebt die Karte. [onRelease] gilt, wenn sie dabei liegen bleibt.
+    fun longPressDrag(onRelease: (Card) -> Unit) = Modifier.pointerInput(card.id) {
         detectDragGesturesAfterLongPress(
-            onDragStart = { drag.card = current.id; drag.offset = Offset.Zero },
+            onDragStart = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                drag.card = current.id
+                drag.offset = Offset.Zero
+            },
             onDrag = { change, amount -> change.consume(); drag.offset += amount },
             onDragEnd = {
-                drag.target()?.let { actions.drop(current.id, it) }
+                if (drag.offset.getDistance() < viewConfiguration.touchSlop) onRelease(current)
+                else drag.target()?.let { currentActions.drop(current.id, it) }
                 drag.reset()
             },
             onDragCancel = { drag.reset() },
         )
     }
+    val dragModifier = longPressDrag {}
 
     // Entfernte oder weggescrollte Karten sind kein Ziel mehr.
     DisposableEffect(card.id) { onDispose { drag.bounds.remove(card.id) } }
@@ -203,8 +216,11 @@ private fun CardSlot(
         if (card is Card.Widget) {
             WidgetCell(widgets, card, widgetId, edit, { actions.setupWidget(card) }, dragModifier, actions.change, { actions.shift(card, it) }, { actions.remove(card) })
         } else {
+            // Das Ziehen steht hinter dem Antippen, damit es die Berührung zuerst bekommt.
             val click = if (edit) Modifier else Modifier.clip(CardShape)
-                .combinedClickable(onClick = { actions.open(card) }, onLongClick = { actions.menu(card) })
+                .clickable { actions.open(card) }
+                .then(longPressDrag { currentActions.menu(it) })
+                .semantics { onLongClick("Menü") { currentActions.menu(current); true } }
             Box(Modifier.fillMaxSize().then(click)) {
                 if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
                 else if (card is Card.Entity) EntityCard(card, ha, actions.hint)
@@ -268,9 +284,15 @@ private fun CardContent(
             image = CardImage(entry?.icon, "open-in-new")
             detail = "Verknüpfung"
         }
+        is Card.Link -> {
+            style = card.style
+            label = card.name
+            image = CardImage(mdi = card.icon)
+            detail = host(card.url)
+        }
         is Card.Widget, is Card.Latest, is Card.Entity, is Card.Entities -> return
     }
-    if (style == CardStyle.ICON) IconCell(image, label, badge = badge) else TileCell(image, label, detail, badge)
+    if (style == CardStyle.ICON) IconCell(image, label, layout.settings.iconsPerRow, badge = badge) else TileCell(image, label, detail, badge)
 }
 
 /** Name und Bild einer App, mit den eigenen Anpassungen. */

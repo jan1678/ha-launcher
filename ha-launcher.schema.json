@@ -187,6 +187,11 @@
           "type": "string",
           "pattern": "^/(?!/)",
           "description": "Seite aus Home Assistant, z. B. /lovelace/0"
+        },
+        "hidden": {
+          "type": "boolean",
+          "default": false,
+          "description": "Nicht in der Seitenleiste zeigen (die Startseite bleibt sichtbar)"
         }
       },
       "oneOf": [
@@ -321,6 +326,33 @@
             },
             "profile": {
               "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name",
+            "url"
+          ],
+          "properties": {
+            "type": {
+              "const": "link"
+            },
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://\\S+$"
+            },
+            "icon": {
+              "$ref": "#/definitions/icon"
+            },
+            "style": {
+              "$ref": "#/definitions/style"
             }
           }
         },

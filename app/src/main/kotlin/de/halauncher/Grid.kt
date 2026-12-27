@@ -8,7 +8,8 @@ import androidx.compose.ui.unit.dp
 
 private const val COLUMNS = 12
 
-data class Span(val columns: Int, val rows: Int)
+/** [heightDp] ersetzt die aus den Zeilen berechnete Höhe. */
+data class Span(val columns: Int, val rows: Int, val heightDp: Int? = null)
 
 /** Raster wie in der HA-Sections-Ansicht: 12 Spalten, einstellbare Zeilenhöhe, 8 dp Abstand. */
 @Composable
@@ -21,24 +22,23 @@ fun SectionGrid(spans: List<Span>, rowHeightDp: Int, modifier: Modifier = Modifi
 
         // Karten der Reihe nach setzen; eine neue Zeile beginnt, wenn die Breite nicht reicht.
         var column = 0
-        var row = 0
-        var lineRows = 0
+        var top = 0
+        var lineHeight = 0
         val placed = measurables.mapIndexed { i, measurable ->
             val span = spans[i]
             if (column + span.columns > COLUMNS) {
                 column = 0
-                row += lineRows
-                lineRows = 0
+                top += lineHeight + gap
+                lineHeight = 0
             }
             val width = x(column + span.columns) - gap - x(column)
-            val height = span.rows * rowHeight + (span.rows - 1) * gap
-            val result = Triple(measurable.measure(Constraints.fixed(width, height)), x(column), row * (rowHeight + gap))
+            val height = span.heightDp?.dp?.roundToPx() ?: (span.rows * rowHeight + (span.rows - 1) * gap)
+            val result = Triple(measurable.measure(Constraints.fixed(width, height)), x(column), top)
             column += span.columns
-            lineRows = maxOf(lineRows, span.rows)
+            lineHeight = maxOf(lineHeight, height)
             result
         }
-        val totalRows = row + lineRows
-        val height = if (totalRows == 0) 0 else totalRows * (rowHeight + gap) - gap
+        val height = top + lineHeight
         layout(constraints.maxWidth, height) {
             placed.forEach { (placeable, px, py) -> placeable.placeRelative(px, py) }
         }

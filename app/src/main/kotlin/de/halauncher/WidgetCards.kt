@@ -58,7 +58,8 @@ fun WidgetCell(
     val context = LocalContext.current
     val info = remember(widgetId, entry.provider) { widgets.boundInfo(entry, widgetId) }
 
-    HaCard(Modifier.editOutline(edit)) {
+    // Ein eingerichtetes Widget bringt seinen Hintergrund selbst mit, ein Kartenrahmen wäre doppelt.
+    WidgetFrame(info == null || widgetId == null, Modifier.editOutline(edit)) {
         BoxWithConstraints(Modifier.fillMaxSize().clip(CardShape)) {
             val width = maxWidth.value
             val height = maxHeight.value
@@ -80,7 +81,7 @@ fun WidgetCell(
             } else {
                 key(widgetId) {
                     AndroidView(
-                        factory = { widgets.host.createView(context, widgetId, info) },
+                        factory = { widgets.host.createView(context, widgetId, info).apply { setPadding(0, 0, 0, 0) } },
                         update = { view: AppWidgetHostView -> widgets.resize(view, width, height) },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -107,6 +108,11 @@ fun WidgetCell(
             }
         }
     }
+}
+
+@Composable
+private fun WidgetFrame(card: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    if (card) HaCard(modifier, content) else Box(modifier) { content() }
 }
 
 /** Auswahl wie der HA-Dialog „Karte hinzufügen“. */

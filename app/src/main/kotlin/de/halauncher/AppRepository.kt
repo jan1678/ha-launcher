@@ -1,5 +1,8 @@
 package de.halauncher
 
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Process
 import android.content.ComponentName
 import android.content.Context
@@ -111,7 +114,7 @@ class AppRepository(private val context: Context) {
             label = info.label.toString(),
             component = info.componentName,
             user = info.user,
-            icon = toBitmap(info.getBadgedIcon(0)),
+            icon = toBitmap(info.getBadgedIcon(0), framed = info.getIcon(0) !is AdaptiveIconDrawable),
             isSystem = info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
             refs = appRefs(
                 info.componentName.packageName, info.componentName.flattenToShortString(), userSerial, onlyActivity,
@@ -119,10 +122,18 @@ class AppRepository(private val context: Context) {
         )
     }
 
-    private fun toBitmap(drawable: Drawable): ImageBitmap {
+    /** [framed]: alte, nicht anpassbare Icons bekommen einen weißen Kreis, damit alle gleich rund sind. */
+    private fun toBitmap(drawable: Drawable, framed: Boolean = drawable !is AdaptiveIconDrawable): ImageBitmap {
         val size = (56 * context.resources.displayMetrics.density).toInt()
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        drawable.apply { setBounds(0, 0, size, size) }.draw(Canvas(bitmap))
+        val canvas = Canvas(bitmap)
+        var inset = 0
+        if (framed) {
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            // Bei 70 % liegen auch die Ecken eines quadratischen Icons noch im Kreis.
+            inset = (size * 0.15f).toInt()
+        }
+        drawable.apply { setBounds(inset, inset, size - inset, size - inset) }.draw(canvas)
         return bitmap.asImageBitmap()
     }
 
@@ -162,6 +173,10 @@ class AppRepository(private val context: Context) {
     fun userSerial(user: UserHandle) = userManager.getSerialNumberForUser(user)
 
     fun launchShortcut(info: ShortcutInfo) = safely { launcherApps.startShortcut(info, null, null) }
+
+    fun openLink(url: String) = safely {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     fun launchShortcut(card: Card.Shortcut) = safely {
         val user = requireNotNull(userManager.getUserForSerialNumber(card.user))

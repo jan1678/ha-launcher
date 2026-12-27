@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetProviderInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
@@ -106,6 +107,7 @@ fun LauncherApp(
     var focusSearch by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var editSidebar by remember { mutableStateOf(false) }
 
     fun open(id: String, search: Boolean = false) {
         current = id
@@ -127,6 +129,7 @@ fun LauncherApp(
         if (homePresses != handledPresses) {
             sheet = null
             dialog = null
+            editSidebar = false
             open(start)
         }
     }
@@ -160,7 +163,15 @@ fun LauncherApp(
         drawerState = drawer,
         // Im eingebetteten Dashboard gehört das Wischen der Webseite.
         gesturesEnabled = drawer.isOpen || data.pages.none { it.id == current && it.path != null },
-        drawerContent = { Sidebar(drawer, data.pages, settings, current, badges.values.sum(), onSelect = { open(it) }, onAddPage = ::addPage) },
+        drawerContent = {
+            Sidebar(
+                drawer, data.pages.filter { !it.hidden || it.id == start }, settings, current, badges.values.sum(),
+                onSelect = { open(it) },
+                onAddPage = ::addPage,
+                onEditSidebar = { editSidebar = true },
+                onPageMenu = { sheet = Sheet.PageMenu(it) },
+            )
+        },
     ) {
         val page = data.pages.firstOrNull { it.id == current }
         val title = page?.title ?: when (current) {
@@ -313,6 +324,7 @@ fun LauncherApp(
                                             is Card.App -> appsByKey[card.app]?.let(onApp)
                                             is Card.Folder -> sheet = Sheet.OpenFolder(card.id)
                                             is Card.Shortcut -> repository.launchShortcut(card)
+                                            is Card.Link -> repository.openLink(card.url)
                                             is Card.Widget -> Unit
                                             is Card.Latest -> open(NOTES)
                                             is Card.Entity -> {
@@ -352,6 +364,7 @@ fun LauncherApp(
                                 data, repository.apps, sync, server, isDefaultHome,
                                 SettingsActions(
                                     theme = { mode -> layout.update { it.copy(settings = it.settings.copy(theme = mode)) } },
+                                    swipeUpSearch = { on -> layout.update { it.copy(settings = it.settings.copy(swipeUpSearch = on)) } },
                                     requestHome = onRequestHome,
                                     androidSettings = { repository.openAndroidSettings(it) },
                                     unhide = { app -> layout.update { it.updateApp(app.refs) { c -> c.copy(hidden = false) } } },
@@ -400,6 +413,9 @@ fun LauncherApp(
     }
 
     dialog?.let { LauncherDialog(it) { dialog = null } }
+    if (editSidebar) {
+        SidebarEditor(data.pages, start, onSave = { edited -> layout.update { it.arrangePages(edited) } }) { editSidebar = false }
+    }
 }
 
 /** Löst einmal je Geste aus, wenn der nicht verbrauchte Weg in eine Richtung die Schwelle erreicht. */
@@ -440,7 +456,17 @@ private fun OverflowMenu(entries: List<Pair<String, () -> Unit>>) {
 }
 
 @Composable
-private fun Sidebar(drawer: DrawerState, pages: List<Page>, settings: Settings, current: String, noteCount: Int, onSelect: (String) -> Unit, onAddPage: () -> Unit) {
+private fun Sidebar(
+    drawer: DrawerState,
+    pages: List<Page>,
+    settings: Settings,
+    current: String,
+    noteCount: Int,
+    onSelect: (String) -> Unit,
+    onAddPage: () -> Unit,
+    onEditSidebar: () -> Unit,
+    onPageMenu: (String) -> Unit,
+) {
     val ha = LocalHaColors.current
     ModalDrawerSheet(
         drawerState = drawer,
@@ -452,11 +478,17 @@ private fun Sidebar(drawer: DrawerState, pages: List<Page>, settings: Settings, 
         Column(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 MdiButton("menu-open", "Seitenleiste schließen", { onSelect(current) })
-                Text(settings.title, Modifier.padding(start = 12.dp), fontSize = 20.sp, color = ha.text, maxLines = 1)
+                // Langer Druck auf den Titel, wie in Home Assistant.
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .combinedClickable(onClick = {}, onLongClickLabel = "Seitenleiste bearbeiten", onLongClick = onEditSidebar)
+                        .padding(start = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) { Text(settings.title, fontSize = 20.sp, color = ha.text, maxLines = 1) }
             }
             HorizontalDivider(color = ha.divider)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                pages.forEach { SidebarItem(it.icon, it.title, current == it.id) { onSelect(it.id) } }
+                pages.forEach { SidebarItem(it.icon, it.title, current == it.id, onLongClick = { onPageMenu(it.id) }) { onSelect(it.id) } }
                 if (settings.showApps) SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
                 if (settings.showAddPage) SidebarItem("plus", "Seite hinzufügen", false, onClick = onAddPage)
             }
@@ -469,13 +501,20 @@ private fun Sidebar(drawer: DrawerState, pages: List<Page>, settings: Settings, 
 }
 
 @Composable
-private fun SidebarItem(icon: String, label: String, selected: Boolean, badge: Int = 0, onClick: () -> Unit) {
+private fun SidebarItem(
+    icon: String,
+    label: String,
+    selected: Boolean,
+    badge: Int = 0,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val ha = LocalHaColors.current
     Row(
         Modifier.padding(horizontal = 4.dp, vertical = 2.dp).fillMaxWidth().height(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) ha.primary.copy(alpha = 0.12f) else ha.card)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MdiIcon(icon, tint = if (selected) ha.primary else ha.secondaryText)
