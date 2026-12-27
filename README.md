@@ -1,9 +1,10 @@
-# HA Launcher (Version 0.6)
+# HA Launcher (Version 0.7)
 
 - Apps suchen, starten, deinstallieren; umbenennen, Symbol ändern, ausblenden; App-Verknüpfungen
 - Seiten, Ansichten und Abschnitte frei anlegen; Karten ziehen; Ordner; Icon- oder Kachel-Darstellung
 - Android-Widgets
 - Benachrichtigungen: Zähler, eigene Seite, Karte für die Startseite (braucht Benachrichtigungszugriff)
+- Home Assistant: Anmeldung, Karten tile/button/entities/gauge mit Live-Zuständen, Dashboards als Seite
 - Alles in einer YAML-Datei, Abgleich mit Google Drive, YAML-Editor in der App
 - Gespeichert in files/layout.yaml (Version 3, Aufbau in KONFIGURATION.md, Schema in ha-launcher.schema.json). Ansehen: adb exec-out run-as de.halauncher cat files/layout.yaml
 

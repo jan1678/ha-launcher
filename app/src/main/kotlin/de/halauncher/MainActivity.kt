@@ -39,6 +39,13 @@ class MainActivity : ComponentActivity() {
     }
     private val launcher get() = application as LauncherApplication
 
+    // Ab Android 17 braucht der Zugriff aufs Heimnetz eine eigene Erlaubnis.
+    private var afterLocalNetwork: (() -> Unit)? = null
+    private val localNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        afterLocalNetwork?.invoke()
+        afterLocalNetwork = null
+    }
+
     private val bindRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val info = widgets.manager.getAppWidgetInfo(pendingWidget)
         if (it.resultCode == RESULT_OK && info != null) configureOrPlace(info) else discardWidget()
@@ -89,6 +96,11 @@ class MainActivity : ComponentActivity() {
                     notifications = app.notifications,
                     widgetIds = app.bindings.ids,
                     sync = app.sync,
+                    server = app.ha,
+                    onLocalNetwork = { then ->
+                        afterLocalNetwork = then
+                        localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
+                    },
                     onAddWidget = ::addWidget,
                     onSetupWidget = ::setupWidget,
                     onOpenFile = { openFile.launch(arrayOf("*/*")) },
@@ -111,9 +123,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         widgets.host.startListening()
+        launcher.ha.start()
     }
 
     override fun onStop() {
+        launcher.ha.stop()
         widgets.host.stopListening()
         super.onStop()
     }

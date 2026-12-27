@@ -43,13 +43,39 @@ sealed interface Card {
         val user: Long = 0,
     ) : Card
 
+    /** Karte für eine Home-Assistant-Entität, in Lovelace-Schreibweise. */
+    data class Entity(
+        override val id: String,
+        val kind: EntityKind,
+        val entity: String,
+        val name: String? = null,
+        val icon: String? = null,
+        val min: Double = 0.0,
+        val max: Double = 100.0,
+    ) : Card
+
+    /** Liste mehrerer Entitäten, wie die HA-„entities“-Karte. */
+    data class Entities(override val id: String, val title: String? = null, val rows: List<EntityRow> = emptyList()) : Card
+
     /** Die neuesten Benachrichtigungen. */
     data class Latest(override val id: String) : Card
 }
 
+enum class EntityKind(val yaml: String, val label: String) {
+    TILE("tile", "Kachel"), BUTTON("button", "Button"), GAUGE("gauge", "Messanzeige")
+}
+
+data class EntityRow(val entity: String, val name: String? = null, val icon: String? = null)
+
+/** Adressen der Home-Assistant-Instanz. Die Anmeldung selbst steht nie in der Konfiguration. */
+data class HaConfig(val internalUrl: String? = null, val externalUrl: String? = null) {
+    val urls get() = listOfNotNull(internalUrl, externalUrl)
+}
+
 data class Section(val id: String, val title: String, val icon: String = "star", val cards: List<Card> = emptyList())
 data class ViewDef(val id: String, val title: String, val sections: List<Section> = emptyList())
-data class Page(val id: String, val title: String, val icon: String, val views: List<ViewDef>)
+/** Eine Seite hat entweder eigene Ansichten oder zeigt unter [path] eine Seite aus Home Assistant. */
+data class Page(val id: String, val title: String, val icon: String, val views: List<ViewDef>, val path: String? = null)
 
 /** Alles, was sich in der Konfiguration unter „settings“ einstellen lässt. */
 data class Settings(
@@ -99,10 +125,18 @@ data class LayoutData(
     val pages: List<Page>,
     val apps: Map<String, AppConfig> = emptyMap(),
     val settings: Settings = Settings(),
+    val homeAssistant: HaConfig = HaConfig(),
 ) {
     val views get() = pages.flatMap { it.views }
     val sections get() = views.flatMap { it.sections }
     val cards get() = sections.flatMap { it.cards }
+    val entityIds get() = cards.flatMapTo(HashSet()) { card ->
+        when (card) {
+            is Card.Entity -> listOf(card.entity)
+            is Card.Entities -> card.rows.map { it.entity }
+            else -> emptyList()
+        }
+    }
     val widgetCardIds get() = cards.filterIsInstance<Card.Widget>().map { it.id }.toSet()
     val startPage get() = pages.firstOrNull { it.id == settings.startPage } ?: pages.first()
 

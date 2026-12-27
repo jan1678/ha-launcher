@@ -61,6 +61,8 @@ class Yaml(private val node: Node) {
         return value
     }
 
+    fun decimal(): Double = text().toDoubleOrNull() ?: fail("Hier wird eine Zahl erwartet")
+
     fun bool(): Boolean = when (text().lowercase()) {
         "true" -> true
         "false" -> false

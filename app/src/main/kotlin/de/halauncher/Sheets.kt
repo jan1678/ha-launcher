@@ -43,6 +43,9 @@ sealed interface Sheet {
     data class SectionMenu(val sectionId: String) : Sheet
     data class ViewMenu(val viewId: String) : Sheet
     data class PageMenu(val pageId: String) : Sheet
+    data class Entity(val entity: String) : Sheet
+    data class PickEntity(val sectionId: String) : Sheet
+    data object PickDashboard : Sheet
 }
 
 sealed interface Dialog {

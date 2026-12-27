@@ -12,8 +12,8 @@ android {
         applicationId = "de.halauncher"
         minSdk = 35
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
     }
     buildFeatures { compose = true }
 }
@@ -25,5 +25,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
     implementation("org.snakeyaml:snakeyaml-engine:3.2")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     testImplementation("junit:junit:4.13.2")
+    // Auf dem Gerät gehört org.json zu Android, in Unit-Tests nicht.
+    testImplementation("org.json:json:20261213")
 }

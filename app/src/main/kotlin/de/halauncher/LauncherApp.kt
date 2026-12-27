@@ -69,6 +69,7 @@ private const val APPS = "apps"
 private const val SETTINGS = "settings"
 private const val NOTES = "notifications"
 private const val CONFIG = "config"
+private const val LOGIN = "ha-login"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +80,8 @@ fun LauncherApp(
     notifications: Notifications,
     widgetIds: Map<String, Int>,
     sync: ConfigSync,
+    server: HaClient,
+    onLocalNetwork: (then: () -> Unit) -> Unit,
     onAddWidget: (String, AppWidgetProviderInfo) -> Unit,
     onSetupWidget: (Card.Widget) -> Unit,
     onOpenFile: () -> Unit,
@@ -102,6 +105,7 @@ fun LauncherApp(
     var edit by rememberSaveable { mutableStateOf(false) }
     var focusSearch by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
 
     fun open(id: String, search: Boolean = false) {
         current = id
@@ -129,7 +133,7 @@ fun LauncherApp(
 
     // Die angezeigte Seite wurde gelöscht.
     LaunchedEffect(data.pages) {
-        if (current !in listOf(APPS, SETTINGS, NOTES, CONFIG) && data.pages.none { it.id == current }) current = start
+        if (current !in listOf(APPS, SETTINGS, NOTES, CONFIG, LOGIN) && data.pages.none { it.id == current }) current = start
     }
     LaunchedEffect(Unit) { layout.problem?.let { hint(it) } }
 
@@ -154,6 +158,8 @@ fun LauncherApp(
 
     ModalNavigationDrawer(
         drawerState = drawer,
+        // Im eingebetteten Dashboard gehört das Wischen der Webseite.
+        gesturesEnabled = drawer.isOpen || data.pages.none { it.id == current && it.path != null },
         drawerContent = { Sidebar(drawer, data.pages, settings, current, badges.values.sum(), onSelect = { open(it) }, onAddPage = ::addPage) },
     ) {
         val page = data.pages.firstOrNull { it.id == current }
@@ -161,6 +167,7 @@ fun LauncherApp(
             APPS -> "Apps"
             SETTINGS -> "Einstellungen"
             CONFIG -> "YAML"
+            LOGIN -> "Anmelden"
             else -> "Benachrichtigungen"
         }
         key(current) {
@@ -212,7 +219,15 @@ fun LauncherApp(
                                 color = ha.text,
                                 modifier = Modifier.weight(1f).padding(start = 12.dp),
                             )
-                            if (page != null) {
+                            if (page?.path != null) {
+                                OverflowMenu(
+                                    listOf<Pair<String, () -> Unit>>(
+                                        "Neu laden" to { reload++ },
+                                        "Seite bearbeiten" to { sheet = Sheet.PageMenu(page.id) },
+                                        "Einstellungen" to { open(SETTINGS) },
+                                    ),
+                                )
+                            } else if (page != null) {
                                 if (edit) {
                                     MdiButton("check", "Bearbeiten beenden", { edit = false }, ha.primary)
                                 } else {
@@ -260,7 +275,9 @@ fun LauncherApp(
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
-                    if (page != null) {
+                    if (page?.path != null) {
+                        HaWebPage(server, page.path, reload) { open(SETTINGS) }
+                    } else if (page != null) {
                         // Wischen: nach rechts auf der ersten Ansicht öffnet die Seitenleiste, nach oben die Suche.
                         val threshold = with(LocalDensity.current) { 64.dp.toPx() }
                         val swipeRight = remember(pager, drawer) {
@@ -282,6 +299,7 @@ fun LauncherApp(
                                 widgets = widgets,
                                 widgetIds = widgetIds,
                                 notifications = notifications,
+                                ha = server,
                                 notice = when {
                                     current != start || index != 0 -> null
                                     sync.conflict -> "Handy und Drive haben unterschiedliche Konfigurationen."
@@ -297,6 +315,13 @@ fun LauncherApp(
                                             is Card.Shortcut -> repository.launchShortcut(card)
                                             is Card.Widget -> Unit
                                             is Card.Latest -> open(NOTES)
+                                            is Card.Entity -> {
+                                                val toggle = server.states[card.entity]?.toggle()
+                                                if (card.kind == EntityKind.BUTTON && toggle != null) {
+                                                    server.call(toggle.first, toggle.second, card.entity, failed = ::hint)
+                                                } else sheet = Sheet.Entity(card.entity)
+                                            }
+                                            is Card.Entities -> Unit
                                         }
                                     },
                                     menu = { card ->
@@ -314,6 +339,8 @@ fun LauncherApp(
                                     requestHome = onRequestHome,
                                     setupWidget = onSetupWidget,
                                     openSettings = { open(SETTINGS) },
+                                    entity = { sheet = Sheet.Entity(it) },
+                                    hint = ::hint,
                                 ),
                                 modifier = if (edit) Modifier else Modifier.nestedScroll(swipeUp),
                             )
@@ -322,7 +349,7 @@ fun LauncherApp(
                         when (current) {
                             APPS -> AppsScreen(repository.apps, data, badges, focusSearch, onApp, appMenu) { repository.openStore() }
                             SETTINGS -> SettingsScreen(
-                                data, repository.apps, sync, isDefaultHome,
+                                data, repository.apps, sync, server, isDefaultHome,
                                 SettingsActions(
                                     theme = { mode -> layout.update { it.copy(settings = it.settings.copy(theme = mode)) } },
                                     requestHome = onRequestHome,
@@ -331,12 +358,21 @@ fun LauncherApp(
                                     openFile = onOpenFile,
                                     createFile = onCreateFile,
                                     editConfig = { open(CONFIG) },
+                                    login = { config ->
+                                        layout.update { it.copy(homeAssistant = config) }
+                                        if (config.internalUrl != null) onLocalNetwork { open(LOGIN) } else open(LOGIN)
+                                    },
+                                    addDashboard = { sheet = Sheet.PickDashboard },
                                 ),
                             )
                             CONFIG -> ConfigEditor(layout) {
                                 open(SETTINGS)
                                 hint("Konfiguration übernommen")
                                 sync.onEdit()
+                            }
+                            LOGIN -> LoginScreen(server, data.homeAssistant.urls) {
+                                open(SETTINGS)
+                                hint("Bei Home Assistant angemeldet")
                             }
                             NOTES -> NotificationsScreen(notifications, repository.apps, data)
                         }
@@ -357,7 +393,7 @@ fun LauncherApp(
             ) {
                 SheetContent(
                     shown,
-                    SheetEnvironment(layout, badges, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget),
+                    SheetEnvironment(layout, badges, repository, widgets, show = { sheet = it }, ask = { dialog = it }, hint = ::hint, addWidget = onAddWidget, ha = server, open = { open(it) }),
                 )
             }
         }

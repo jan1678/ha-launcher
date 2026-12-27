@@ -22,9 +22,14 @@ class LauncherApplication : Application() {
             }
             apps.pinShortcuts(before, after)
             sync.onEdit()
+            if (before.homeAssistant != after.homeAssistant) ha.restart()
         }
-        store.onReplace = { before, after -> apps.pinShortcuts(before, after) }
+        store.onReplace = { before, after ->
+            apps.pinShortcuts(before, after)
+            if (before.homeAssistant != after.homeAssistant) ha.restart()
+        }
         store
     }
+    val ha: HaClient by lazy { HaClient(this, layout) }
     val sync: ConfigSync by lazy { ConfigSync(this, layout) }
 }

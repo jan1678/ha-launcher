@@ -55,6 +55,8 @@ class DashboardActions(
     val requestHome: () -> Unit,
     val setupWidget: (Card.Widget) -> Unit,
     val openSettings: () -> Unit,
+    val entity: (String) -> Unit,
+    val hint: (String) -> Unit,
 )
 
 private class DragState {
@@ -84,13 +86,14 @@ fun DashboardView(
     widgets: Widgets,
     widgetIds: Map<String, Int>,
     notifications: Notifications,
+    ha: HaClient,
     notice: String?,
     edit: Boolean,
     showHomeHint: Boolean,
     actions: DashboardActions,
     modifier: Modifier = Modifier,
 ) {
-    val ha = LocalHaColors.current
+    val colors = LocalHaColors.current
     val drag = remember(view.id) { DragState() }
     val empty = view.sections.all { it.cards.isEmpty() }
 
@@ -99,7 +102,7 @@ fun DashboardView(
         if (showHomeHint) item {
             HaCard(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("HA Launcher ist noch nicht dein Startbildschirm.", color = ha.text)
+                    Text("HA Launcher ist noch nicht dein Startbildschirm.", color = colors.text)
                     OutlineButton("home-switch", "Als Startbildschirm festlegen", actions.requestHome)
                 }
             }
@@ -107,7 +110,7 @@ fun DashboardView(
         if (notice != null) item {
             HaCard(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(notice, color = ha.accent)
+                    Text(notice, color = colors.accent)
                     OutlineButton("cog", "Zu den Einstellungen", actions.openSettings)
                 }
             }
@@ -117,16 +120,16 @@ fun DashboardView(
             Column(Modifier.zIndex(if (holdsDragged) 1f else 0f).padding(bottom = 20.dp)) {
                 if (section.cards.isNotEmpty() || edit || empty) {
                     Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MdiIcon(section.icon, size = 20.dp, tint = ha.secondaryText)
+                        MdiIcon(section.icon, size = 20.dp, tint = colors.secondaryText)
                         Spacer(Modifier.width(8.dp))
-                        Text(section.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ha.text)
-                        if (edit) MdiButton("pencil", "Abschnitt ${section.title} bearbeiten", { actions.editSection(section) }, ha.primary)
+                        Text(section.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.text)
+                        if (edit) MdiButton("pencil", "Abschnitt ${section.title} bearbeiten", { actions.editSection(section) }, colors.primary)
                     }
                 }
                 SectionGrid(section.cards.map { span(it, layout.settings.iconsPerRow) }, layout.settings.rowHeight, Modifier.fillMaxWidth()) {
                     section.cards.forEach { card ->
                         key(card.id) {
-                            CardSlot(card, layout, apps, repository, widgets, widgetIds[card.id], notifications, edit, drag, actions)
+                            CardSlot(card, layout, apps, repository, widgets, widgetIds[card.id], notifications, ha, edit, drag, actions)
                         }
                     }
                 }
@@ -144,6 +147,12 @@ private fun span(card: Card, iconsPerRow: Int): Span {
         is Card.Shortcut -> card.style
         is Card.Widget -> return Span(card.columns, card.rows)
         is Card.Latest -> return Span(12, 3)
+        is Card.Entity -> return when (card.kind) {
+            EntityKind.TILE -> Span(6, 1)
+            EntityKind.BUTTON -> Span(4, 2)
+            EntityKind.GAUGE -> Span(6, 3)
+        }
+        is Card.Entities -> return Span(12, (card.rows.size + if (card.title != null) 1 else 0).coerceAtLeast(1))
     }
     return if (style == CardStyle.ICON) Span(12 / iconsPerRow, 2) else Span(6, 1)
 }
@@ -157,6 +166,7 @@ private fun CardSlot(
     widgets: Widgets,
     widgetId: Int?,
     notifications: Notifications,
+    ha: HaClient,
     edit: Boolean,
     drag: DragState,
     actions: DashboardActions,
@@ -197,6 +207,8 @@ private fun CardSlot(
                 .combinedClickable(onClick = { actions.open(card) }, onLongClick = { actions.menu(card) })
             Box(Modifier.fillMaxSize().then(click)) {
                 if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
+                else if (card is Card.Entity) EntityCard(card, ha, actions.hint)
+                else if (card is Card.Entities) EntitiesCard(card, ha, actions.entity, { actions.menu(card) }, actions.hint)
                 else CardContent(card, layout, apps, repository, if (layout.settings.badges) notifications.badges else emptyMap(), edit)
             }
             if (edit) {
@@ -256,7 +268,7 @@ private fun CardContent(
             image = CardImage(entry?.icon, "open-in-new")
             detail = "Verknüpfung"
         }
-        is Card.Widget, is Card.Latest -> return
+        is Card.Widget, is Card.Latest, is Card.Entity, is Card.Entities -> return
     }
     if (style == CardStyle.ICON) IconCell(image, label, badge = badge) else TileCell(image, label, detail, badge)
 }

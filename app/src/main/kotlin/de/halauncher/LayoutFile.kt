@@ -15,11 +15,20 @@ object LayoutFile {
     private val styles = mapOf("icon" to CardStyle.ICON, "tile" to CardStyle.TILE)
     private val themes = ThemeMode.entries.associateBy { it.yaml }
     private val color = Regex("#[0-9a-fA-F]{6}")
+    private val url = Regex("https?://[^/\\s?#@]+")
+    private val entityId = Regex("[a-z0-9_]+\\.[a-z0-9_]+")
+    private val entityKinds = EntityKind.entries.associateBy { it.yaml }
 
     // ---- Schreiben ----
 
     fun encode(layout: LayoutData): String {
         val root = linkedMapOf<String, Any>("version" to 3, "settings" to encodeSettings(layout.settings))
+        if (layout.homeAssistant != HaConfig()) {
+            root["homeassistant"] = linkedMapOf<String, Any>().apply {
+                layout.homeAssistant.internalUrl?.let { put("internal_url", it) }
+                layout.homeAssistant.externalUrl?.let { put("external_url", it) }
+            }
+        }
         if (layout.apps.isNotEmpty()) {
             root["apps"] = layout.apps.mapValues { (_, config) ->
                 linkedMapOf<String, Any>().apply {
@@ -30,7 +39,8 @@ object LayoutFile {
             }
         }
         root["pages"] = layout.pages.map { page ->
-            linkedMapOf(
+            if (page.path != null) linkedMapOf("id" to page.id, "title" to page.title, "icon" to "mdi:${page.icon}", "path" to page.path)
+            else linkedMapOf(
                 "id" to page.id,
                 "title" to page.title,
                 "icon" to "mdi:${page.icon}",
@@ -91,6 +101,27 @@ object LayoutFile {
             "type" to "widget", "id" to card.id, "provider" to card.provider, "columns" to card.columns, "rows" to card.rows,
         ).apply { if (card.user != 0L) put("profile", card.user) }
         is Card.Latest -> linkedMapOf("type" to "notifications")
+        is Card.Entity -> linkedMapOf<String, Any>("type" to card.kind.yaml, "entity" to card.entity).apply {
+            card.name?.let { put("name", it) }
+            card.icon?.let { put("icon", "mdi:$it") }
+            if (card.kind == EntityKind.GAUGE) {
+                put("min", number(card.min))
+                put("max", number(card.max))
+            }
+        }
+        is Card.Entities -> linkedMapOf<String, Any>("type" to "entities").apply {
+            card.title?.let { put("title", it) }
+            put("entities", card.rows.map(::encodeRow))
+        }
+    }
+
+    private fun number(value: Double): Any = if (value == value.toLong().toDouble()) value.toLong() else value
+
+    private fun encodeRow(row: EntityRow): Any = if (row.name == null && row.icon == null) row.entity else {
+        linkedMapOf<String, Any>("entity" to row.entity).apply {
+            row.name?.let { put("name", it) }
+            row.icon?.let { put("icon", "mdi:$it") }
+        }
     }
 
     // ---- Lesen ----
@@ -116,15 +147,21 @@ object LayoutFile {
     }
 
     private fun decode3(yaml: Yaml): Decoded {
-        val root = yaml.fields("version", "settings", "apps", "pages")
+        val root = yaml.fields("version", "settings", "homeassistant", "apps", "pages")
         val pageIds = HashSet<String>()
         val widgetIds = HashSet<String>()
         val pagesNode = root.need("pages")
         // Fehlende Kennungen werden aus der Position gebildet, damit gleicher Text gleiche Daten ergibt.
         val pages = pagesNode.list().mapIndexed { p, pageNode ->
-            val page = pageNode.fields("id", "title", "icon", "views")
+            val page = pageNode.fields("id", "title", "icon", "views", "path")
             val pageId = page["id"]?.text() ?: "seite-${p + 1}"
             if (!pageIds.add(pageId)) pageNode.fail("Die Seiten-Kennung „$pageId“ kommt doppelt vor")
+            page["path"]?.let { node ->
+                if (page["views"] != null) node.fail("Eine Seite hat entweder „path“ oder „views“")
+                val path = node.text()
+                if (!path.startsWith("/") || path.startsWith("//")) node.fail("Der Pfad beginnt mit einem /, z. B. /lovelace/0")
+                return@mapIndexed Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", emptyList(), path)
+            }
             val viewsNode = page.need("views")
             val views = viewsNode.list().mapIndexed { v, viewNode ->
                 val view = viewNode.fields("title", "sections")
@@ -149,10 +186,19 @@ object LayoutFile {
             ref to AppConfig(app["name"]?.text(), app["icon"]?.icon(), app["hidden"]?.bool() ?: false)
         }
         val settings = root["settings"]?.let { decodeSettings(it, pageIds) } ?: Settings()
-        return Decoded(LayoutData(pages, apps, settings), 3)
+        val ha = root["homeassistant"]?.fields("internal_url", "external_url")
+        fun url(name: String) = ha?.get(name)?.let { node ->
+            node.text().trim().trimEnd('/').also {
+                if (!url.matches(it)) node.fail("Adresse in der Form http://host:8123 angeben")
+            }
+        }
+        ha?.get("external_url")?.let { if (!it.text().startsWith("https://")) it.fail("external_url muss mit https:// beginnen") }
+        return Decoded(LayoutData(pages, apps, settings, HaConfig(url("internal_url"), url("external_url"))), 3)
     }
 
     private fun Yaml.icon() = text().removePrefix("mdi:")
+
+    private fun Yaml.entityId() = text().also { if (!entityId.matches(it)) fail("Entität in der Form light.kueche angeben") }
 
     private fun Yaml.color() = text().also { if (!color.matches(it)) fail("Farben in der Form \"#009ac7\" angeben") }
 
@@ -223,7 +269,26 @@ object LayoutFile {
                 node.fields("type")
                 Card.Latest(position)
             }
-            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, widget, notifications")
+            "tile", "button", "gauge" -> {
+                val kind = type.oneOf(entityKinds)
+                val f = if (kind == EntityKind.GAUGE) node.fields("type", "entity", "name", "icon", "min", "max")
+                else node.fields("type", "entity", "name", "icon")
+                Card.Entity(
+                    position, kind, f.need("entity").entityId(), f["name"]?.text(), f["icon"]?.icon(),
+                    f["min"]?.decimal() ?: 0.0, f["max"]?.decimal() ?: 100.0,
+                )
+            }
+            "entities" -> {
+                val f = node.fields("type", "title", "entities")
+                val rows = f.need("entities").list().map { row ->
+                    if (row.isText) EntityRow(row.entityId()) else {
+                        val r = row.fields("entity", "name", "icon")
+                        EntityRow(r.need("entity").entityId(), r["name"]?.text(), r["icon"]?.icon())
+                    }
+                }
+                Card.Entities(position, f["title"]?.text(), rows)
+            }
+            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, widget, notifications, tile, button, gauge, entities")
         }
     }
 

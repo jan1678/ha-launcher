@@ -142,6 +142,8 @@ class SettingsActions(
     val openFile: () -> Unit,
     val createFile: () -> Unit,
     val editConfig: () -> Unit,
+    val login: (HaConfig) -> Unit,
+    val addDashboard: () -> Unit,
 )
 
 @Composable
@@ -149,11 +151,13 @@ fun SettingsScreen(
     layout: LayoutData,
     apps: List<AppEntry>,
     sync: ConfigSync,
+    server: HaClient,
     isDefaultHome: Boolean,
     actions: SettingsActions,
 ) {
     val ha = LocalHaColors.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { HomeAssistantCard(layout.homeAssistant, server, actions) }
         item {
             SettingsCard("Konfigurationsdatei") {
                 val name = sync.fileName
@@ -214,6 +218,50 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun normalized(input: String): String? {
+    val text = input.trim().trimEnd('/')
+    if (text.isEmpty()) return null
+    val url = if ("://" in text) text else "https://$text"
+    return url.takeIf { Regex("https?://[^/\\s?#@]+").matches(it) }
+}
+
+@Composable
+private fun HomeAssistantCard(config: HaConfig, server: HaClient, actions: SettingsActions) {
+    val colors = LocalHaColors.current
+    var internal by rememberSaveable(config.internalUrl) { mutableStateOf(config.internalUrl.orEmpty()) }
+    var external by rememberSaveable(config.externalUrl) { mutableStateOf(config.externalUrl.orEmpty()) }
+    var invalid by remember { mutableStateOf(false) }
+
+    @Composable
+    fun field(value: String, label: String, onChange: (String) -> Unit) = OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+    )
+
+    SettingsCard("Home Assistant") {
+        Text(
+            server.activeUrl?.let { "Verbunden mit $it" } ?: server.error
+                ?: if (server.signedIn) "Angemeldet, nicht verbunden" else "Nicht angemeldet",
+            color = if (server.error != null) colors.accent else colors.secondaryText,
+        )
+        field(internal, "Adresse im Heimnetz (http://…:8123)") { internal = it; invalid = false }
+        field(external, "Adresse von unterwegs (https://…)") { external = it; invalid = false }
+        if (invalid) Text("Bitte nur die Adresse ohne Pfad angeben, unterwegs mit https.", color = colors.accent)
+        OutlineButton("login", if (server.signedIn) "Speichern und neu anmelden" else "Speichern und anmelden") {
+            val new = HaConfig(normalized(internal), normalized(external))
+            if (new.urls.isEmpty() || (internal.isNotBlank() && new.internalUrl == null) || (external.isNotBlank() && new.externalUrl?.startsWith("https://") != true)) {
+                invalid = true
+            } else {
+                actions.login(new)
+            }
+        }
+        if (server.signedIn) {
+            OutlineButton("view-dashboard-outline", "HA-Dashboard als Seite hinzufügen", actions.addDashboard)
+            TextButton({ server.signOut() }) { Text("Abmelden") }
         }
     }
 }

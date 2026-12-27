@@ -25,6 +25,8 @@ class SheetEnvironment(
     val ask: (Dialog) -> Unit,
     val hint: (String) -> Unit,
     val addWidget: (String, AppWidgetProviderInfo) -> Unit,
+    val ha: HaClient,
+    val open: (String) -> Unit,
 )
 
 @Composable
@@ -99,6 +101,8 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 is Card.Shortcut -> card.label to card.style
                 is Card.Widget -> "Widget" to null
                 is Card.Latest -> "Neueste Benachrichtigungen" to null
+                is Card.Entity -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity) to null
+                is Card.Entities -> (card.title ?: "Entitäten") to null
             }
             SheetMenu(title) {
                 if (card is Card.Folder) {
@@ -107,6 +111,21 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                         close()
                         env.ask(Dialog.Name("Ordner umbenennen", card.title) { text ->
                             if (text.isNotEmpty()) change { it.updateCard(card.copy(title = text)) }
+                        })
+                    }
+                    SheetAction("emoticon-outline", "Symbol ändern") {
+                        env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
+                    }
+                }
+                if (card is Card.Entity) {
+                    SheetAction("information-outline", "Details") { env.show(Sheet.Entity(card.entity)) }
+                    EntityKind.entries.filter { it != card.kind }.forEach { kind ->
+                        SheetAction("view-grid-outline", "Als ${kind.label} darstellen") { close(); change { it.updateCard(card.copy(kind = kind)) } }
+                    }
+                    SheetAction("pencil", "Umbenennen") {
+                        close()
+                        env.ask(Dialog.Name("Name (leer = aus Home Assistant)", card.name.orEmpty()) { text ->
+                            change { it.updateCard(card.copy(name = text.ifEmpty { null })) }
                         })
                     }
                     SheetAction("emoticon-outline", "Symbol ändern") {
@@ -123,7 +142,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                                     is Card.App -> card.copy(style = other)
                                     is Card.Folder -> card.copy(style = other)
                                     is Card.Shortcut -> card.copy(style = other)
-                                    is Card.Widget, is Card.Latest -> card
+                                    else -> card
                                 },
                             )
                         }
@@ -172,6 +191,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
 
         is Sheet.AddCard -> SheetMenu("Karte hinzufügen") {
             SheetAction("apps", "App") { env.show(Sheet.PickApp(sheet.sectionId)) }
+            SheetAction("home-assistant", "Home-Assistant-Entität") { env.show(Sheet.PickEntity(sheet.sectionId)) }
             SheetAction("widgets-outline", "Android-Widget") { env.show(Sheet.PickWidget(sheet.sectionId)) }
             SheetAction("bell-outline", "Neueste Benachrichtigungen") {
                 close()
@@ -190,6 +210,20 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = LocalHaColors.current.secondaryText,
             )
+        }
+
+        is Sheet.Entity -> EntityDetail(env.ha, sheet.entity, env.hint)
+
+        is Sheet.PickEntity -> HaPicker("Entität suchen", env.ha::entities) { choice ->
+            close()
+            change { it.addCard(sheet.sectionId, Card.Entity(newId(), EntityKind.TILE, choice.id)) }
+        }
+
+        Sheet.PickDashboard -> HaPicker("Dashboard suchen", env.ha::dashboards) { choice ->
+            close()
+            val page = Page(newId(), choice.title, choice.icon, emptyList(), choice.id)
+            change { it.copy(pages = it.pages + page) }
+            env.open(page.id)
         }
 
         is Sheet.PickApp -> AppPicker(apps, data) { app -> close(); change { it.addCard(sheet.sectionId, Card.App(newId(), app.ref)) } }

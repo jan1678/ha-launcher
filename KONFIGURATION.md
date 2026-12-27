@@ -61,6 +61,51 @@ pages:
               - type: notifications
 ```
 
+## Home Assistant
+
+```yaml
+homeassistant:
+  internal_url: http://homeassistant.local:8123
+  external_url: https://beispiel.ui.nabu.casa    # nur https
+
+pages:
+  - id: licht
+    title: Licht
+    icon: mdi:lightbulb
+    views:
+      - title: Start
+        sections:
+          - title: Wohnzimmer
+            cards:
+              - type: tile            # Symbol tippen schaltet, Karte tippen zeigt Details
+                entity: light.wohnzimmer
+                name: Decke           # optional
+                icon: mdi:ceiling-light
+              - type: button
+                entity: scene.abend
+              - type: gauge
+                entity: sensor.batterie
+                min: 0
+                max: 100
+              - type: entities
+                title: Fenster
+                entities:
+                  - binary_sensor.fenster_kueche
+                  - entity: cover.rollo_kueche
+                    name: Rollo
+  - id: mobil                        # ganze Seite aus Home Assistant, auch mit Custom Cards
+    title: Mobil
+    icon: mdi:cellphone
+    path: /dashboard-mobil
+```
+
+Angemeldet wird in der App unter Einstellungen → Home Assistant. In der Datei stehen nur die
+Adressen; das Token bleibt verschlüsselt auf dem Gerät. Ändert sich eine Adresse in der Datei,
+musst du dich erneut anmelden, bevor die App das Token dorthin schickt.
+
+Schlösser, Garagen- und Hoftore sowie Türantriebe schaltet ein Tippen auf die Karte nie; dafür
+gibt es den Detaildialog.
+
 ## Regeln
 
 - Apps werden mit dem Paketnamen angegeben. Hat ein Paket mehrere Startsymbole, steht dort

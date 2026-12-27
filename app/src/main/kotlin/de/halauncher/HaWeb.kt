@@ -1,0 +1,176 @@
+package de.halauncher
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.UUID
+
+private fun sameOrigin(a: Uri, b: Uri) = a.scheme == b.scheme && a.encodedAuthority == b.encodedAuthority
+
+/** Die Anmeldeseite von Home Assistant; fängt den Rücksprung mit dem Code ab. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
+    val colors = LocalHaColors.current
+    val scope = rememberCoroutineScope()
+    var index by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val state = remember { UUID.randomUUID().toString() }
+    val base = urls.getOrNull(index)
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        if (base == null) {
+            Text("Keine Adresse eingetragen.", Modifier.padding(16.dp), color = colors.text)
+            return@Column
+        }
+        error?.let { Text(it, Modifier.padding(16.dp), color = colors.accent) }
+        if (urls.size > 1) {
+            OutlineButton("swap-horizontal", "Andere Adresse versuchen (aktuell $base)") {
+                index = (index + 1) % urls.size
+                error = null
+            }
+        }
+        key(base) {
+            AndroidView(
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            private var used = false
+
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val url = request.url
+                                if (!url.toString().startsWith(HaClient.REDIRECT)) return false
+                                val code = url.getQueryParameter("code")
+                                if (!used && code != null && url.getQueryParameter("state") == state) {
+                                    used = true
+                                    scope.launch {
+                                        try {
+                                            ha.signIn(base, code, urls)
+                                            onDone()
+                                        } catch (e: Exception) {
+                                            error = "Anmeldung fehlgeschlagen: ${e.message}"
+                                        }
+                                    }
+                                }
+                                return true
+                            }
+                        }
+                        loadUrl(ha.loginUrl(base, state))
+                    }
+                },
+                onRelease = { it.destroy() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Brücke, über die die HA-Oberfläche ihr Token von der App bekommt („external auth“). */
+private class AuthBridge(private val view: WebView, private val base: String, private val ha: HaClient, private val scope: CoroutineScope) {
+    @JavascriptInterface
+    fun getExternalAuth(payload: String) {
+        if (runCatching { JSONObject(payload).getString("callback") }.getOrNull() != "externalAuthSetToken") return
+        view.post {
+            // Nur die eigene Instanz bekommt ein Token.
+            if (!sameOrigin(Uri.parse(view.url ?: return@post), Uri.parse(base))) return@post
+            scope.launch {
+                val token = runCatching { ha.accessToken(base) }.getOrNull()
+                val script = if (token == null) "window.externalAuthSetToken(false)" else {
+                    val data = JSONObject().put("access_token", token.first).put("expires_in", token.second)
+                    "window.externalAuthSetToken(true, $data)"
+                }
+                view.evaluateJavascript(script, null)
+            }
+        }
+    }
+
+    /** Abmelden geht nur in den Einstellungen des Launchers. */
+    @JavascriptInterface
+    fun revokeExternalAuth(payload: String) {
+        view.post { view.evaluateJavascript("window.externalAuthRevokeToken(false)", null) }
+    }
+}
+
+/** Eine Seite aus Home Assistant, samt Custom Cards. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun HaWebPage(ha: HaClient, path: String, reload: Int, onSetup: () -> Unit) {
+    val colors = LocalHaColors.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val base = ha.activeUrl
+    // Bricht die Verbindung kurz ab, bleibt die geladene Seite stehen.
+    var shownBase by remember(path) { mutableStateOf(base) }
+    if (base != null && base != shownBase) shownBase = base
+    val url = shownBase
+
+    if (url == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(Modifier.padding(24.dp)) {
+                Text(ha.error ?: if (ha.signedIn) "Verbindung wird aufgebaut …" else "Nicht bei Home Assistant angemeldet.", color = colors.text)
+                OutlineButton("cog", "Zu den Einstellungen", onSetup)
+            }
+        }
+        return
+    }
+
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    BackHandler(enabled = canGoBack) { web?.goBack() }
+
+    key(url, path, reload) {
+        AndroidView(
+            factory = {
+                WebView(it).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    addJavascriptInterface(AuthBridge(this, url, ha, scope), "externalApp")
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            if (sameOrigin(request.url, Uri.parse(url))) return false
+                            // Fremde Seiten im Browser öffnen.
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                            return true
+                        }
+
+                        override fun doUpdateVisitedHistory(view: WebView, visited: String, isReload: Boolean) {
+                            canGoBack = view.canGoBack()
+                        }
+                    }
+                    loadUrl(Uri.parse(url + path).buildUpon().appendQueryParameter("external_auth", "1").build().toString())
+                    web = this
+                }
+            },
+            onRelease = { it.destroy() },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}

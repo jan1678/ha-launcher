@@ -124,6 +124,52 @@ class LayoutFileTest {
     }
 
     @Test
+    fun homeAssistantCardsAndPagesRoundTrip() {
+        val text = """
+            version: 3
+            homeassistant:
+              internal_url: http://ha.local:8123/
+              external_url: https://example.org
+            pages:
+              - id: a
+                title: A
+                views:
+                  - title: Eins
+                    sections:
+                      - title: Licht
+                        cards:
+                          - type: tile
+                            entity: light.kueche
+                            name: Küche
+                          - type: gauge
+                            entity: sensor.akku
+                            max: 50.5
+                          - type: entities
+                            title: Mehr
+                            entities:
+                              - switch.pumpe
+                              - entity: cover.tor
+                                icon: mdi:gate
+              - id: b
+                title: Mobil
+                path: /dashboard-mobil/start
+        """.trimIndent()
+        val data = LayoutFile.decode(text).layout
+        assertEquals("http://ha.local:8123", data.homeAssistant.internalUrl)
+        assertEquals(setOf("light.kueche", "sensor.akku", "switch.pumpe", "cover.tor"), data.entityIds)
+        assertEquals("/dashboard-mobil/start", data.pages[1].path)
+        assertEquals(data, LayoutFile.decode(LayoutFile.encode(data)).layout)
+    }
+
+    @Test
+    fun unsafeHomeAssistantValuesAreRejected() {
+        val page = "\npages:\n  - title: A\n    path: /a"
+        errorOf("version: 3\nhomeassistant:\n  external_url: http://example.org$page")
+        errorOf("version: 3\nhomeassistant:\n  internal_url: http://user@host$page")
+        errorOf("version: 3\npages:\n  - title: A\n    path: //fremd.example")
+    }
+
+    @Test
     fun appSettingsAreFoundUnderAnySpelling() {
         val refs = appRefs("a.pkg", "a.pkg/.Main", 0, onlyActivity = false)
         assertEquals("a.pkg/.Main", refs.first())

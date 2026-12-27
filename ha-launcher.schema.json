@@ -3,41 +3,103 @@
   "title": "HA Launcher Konfiguration",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "pages"],
+  "required": [
+    "version",
+    "pages"
+  ],
   "properties": {
-    "version": { "const": 3 },
+    "version": {
+      "const": 3
+    },
     "settings": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "theme": { "enum": ["auto", "light", "dark"], "default": "auto" },
-        "title": { "type": "string", "description": "Name oben in der Seitenleiste" },
-        "user_name": { "type": "string", "description": "Eintrag unten in der Seitenleiste" },
-        "primary_color": { "$ref": "#/definitions/color" },
-        "accent_color": { "$ref": "#/definitions/color" },
-        "start_page": { "type": "string", "description": "id der Startseite" },
-        "icons_per_row": { "enum": [3, 4, 6], "default": 4 },
-        "row_height": { "type": "integer", "minimum": 48, "maximum": 80, "default": 56 },
-        "badges": { "type": "boolean", "default": true },
+        "theme": {
+          "enum": [
+            "auto",
+            "light",
+            "dark"
+          ],
+          "default": "auto"
+        },
+        "title": {
+          "type": "string",
+          "description": "Name oben in der Seitenleiste"
+        },
+        "user_name": {
+          "type": "string",
+          "description": "Eintrag unten in der Seitenleiste"
+        },
+        "primary_color": {
+          "$ref": "#/definitions/color"
+        },
+        "accent_color": {
+          "$ref": "#/definitions/color"
+        },
+        "start_page": {
+          "type": "string",
+          "description": "id der Startseite"
+        },
+        "icons_per_row": {
+          "enum": [
+            3,
+            4,
+            6
+          ],
+          "default": 4
+        },
+        "row_height": {
+          "type": "integer",
+          "minimum": 48,
+          "maximum": 80,
+          "default": 56
+        },
+        "badges": {
+          "type": "boolean",
+          "default": true
+        },
         "gestures": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "swipe_up_search": { "type": "boolean", "default": true },
-            "swipe_right_sidebar": { "type": "boolean", "default": true }
+            "swipe_up_search": {
+              "type": "boolean",
+              "default": true
+            },
+            "swipe_right_sidebar": {
+              "type": "boolean",
+              "default": true
+            }
           }
         },
         "sidebar": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "apps": { "type": "boolean", "default": true },
-            "notifications": { "type": "boolean", "default": true },
-            "user": { "type": "boolean", "default": true },
-            "add_page": { "type": "boolean", "default": true }
+            "apps": {
+              "type": "boolean",
+              "default": true
+            },
+            "notifications": {
+              "type": "boolean",
+              "default": true
+            },
+            "user": {
+              "type": "boolean",
+              "default": true
+            },
+            "add_page": {
+              "type": "boolean",
+              "default": true
+            }
           }
         },
-        "auto_sync": { "type": "boolean", "default": true, "description": "Änderungen aus der App selbst nach Drive schreiben" }
+        "auto_sync": {
+          "type": "boolean",
+          "default": true,
+          "description": "Änderungen aus der App selbst nach Drive schreiben"
+        }
       }
     },
     "apps": {
@@ -47,82 +109,367 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "name": { "type": "string" },
-          "icon": { "$ref": "#/definitions/icon" },
-          "hidden": { "type": "boolean" }
+          "name": {
+            "type": "string"
+          },
+          "icon": {
+            "$ref": "#/definitions/icon"
+          },
+          "hidden": {
+            "type": "boolean"
+          }
         }
       }
     },
-    "pages": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/page" } }
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/page"
+      }
+    },
+    "homeassistant": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Adressen der Instanz; angemeldet wird in der App",
+      "properties": {
+        "internal_url": {
+          "type": "string",
+          "pattern": "^https?://[^/\\s?#@]+/?$"
+        },
+        "external_url": {
+          "type": "string",
+          "pattern": "^https://[^/\\s?#@]+/?$"
+        }
+      }
+    }
   },
   "definitions": {
-    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
-    "icon": { "type": "string", "pattern": "^(mdi:)?[a-z0-9-]+$", "description": "Material-Design-Icon, z. B. mdi:home" },
-    "style": { "enum": ["icon", "tile"] },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^(mdi:)?[a-z0-9-]+$",
+      "description": "Material-Design-Icon, z. B. mdi:home"
+    },
+    "style": {
+      "enum": [
+        "icon",
+        "tile"
+      ]
+    },
     "page": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "views"],
+      "required": [
+        "title"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "icon": { "$ref": "#/definitions/icon" },
-        "views": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/view" } }
-      }
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "icon": {
+          "$ref": "#/definitions/icon"
+        },
+        "views": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/view"
+          }
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/(?!/)",
+          "description": "Seite aus Home Assistant, z. B. /lovelace/0"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "views"
+          ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        }
+      ]
     },
     "view": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title"],
+      "required": [
+        "title"
+      ],
       "properties": {
-        "title": { "type": "string" },
-        "sections": { "type": "array", "items": { "$ref": "#/definitions/section" } }
+        "title": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/section"
+          }
+        }
       }
     },
     "section": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title"],
+      "required": [
+        "title"
+      ],
       "properties": {
-        "title": { "type": "string" },
-        "icon": { "$ref": "#/definitions/icon" },
-        "cards": { "type": "array", "items": { "$ref": "#/definitions/card" } }
+        "title": {
+          "type": "string"
+        },
+        "icon": {
+          "$ref": "#/definitions/icon"
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/card"
+          }
+        }
       }
     },
     "card": {
       "anyOf": [
-        { "type": "string", "description": "Kurzform: Paketname einer App" },
         {
-          "type": "object", "additionalProperties": false, "required": ["type", "app"],
-          "properties": { "type": { "const": "app" }, "app": { "type": "string" }, "style": { "$ref": "#/definitions/style" } }
+          "type": "string",
+          "description": "Kurzform: Paketname einer App"
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["type", "title"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "app"
+          ],
           "properties": {
-            "type": { "const": "folder" }, "title": { "type": "string" }, "icon": { "$ref": "#/definitions/icon" },
-            "style": { "$ref": "#/definitions/style" }, "apps": { "type": "array", "items": { "type": "string" } }
+            "type": {
+              "const": "app"
+            },
+            "app": {
+              "type": "string"
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["type", "package", "shortcut", "label"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "title"
+          ],
           "properties": {
-            "type": { "const": "shortcut" }, "package": { "type": "string" }, "shortcut": { "type": "string" },
-            "label": { "type": "string" }, "style": { "$ref": "#/definitions/style" }, "profile": { "type": "integer" }
+            "type": {
+              "const": "folder"
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "$ref": "#/definitions/icon"
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["type", "provider"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "package",
+            "shortcut",
+            "label"
+          ],
           "properties": {
-            "type": { "const": "widget" }, "id": { "type": "string" }, "provider": { "type": "string" },
-            "columns": { "type": "integer", "minimum": 1, "maximum": 12 },
-            "rows": { "type": "integer", "minimum": 1, "maximum": 9 }, "profile": { "type": "integer" }
+            "type": {
+              "const": "shortcut"
+            },
+            "package": {
+              "type": "string"
+            },
+            "shortcut": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "profile": {
+              "type": "integer"
+            }
           }
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["type"],
-          "properties": { "type": { "const": "notifications" } }
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "provider"
+          ],
+          "properties": {
+            "type": {
+              "const": "widget"
+            },
+            "id": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "profile": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "notifications"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entity"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "tile",
+                "button"
+              ]
+            },
+            "entity": {
+              "$ref": "#/definitions/entity"
+            },
+            "name": {
+              "type": "string"
+            },
+            "icon": {
+              "$ref": "#/definitions/icon"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entity"
+          ],
+          "properties": {
+            "type": {
+              "const": "gauge"
+            },
+            "entity": {
+              "$ref": "#/definitions/entity"
+            },
+            "name": {
+              "type": "string"
+            },
+            "icon": {
+              "$ref": "#/definitions/icon"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entities"
+          ],
+          "properties": {
+            "type": {
+              "const": "entities"
+            },
+            "title": {
+              "type": "string"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/entity"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "entity"
+                    ],
+                    "properties": {
+                      "entity": {
+                        "$ref": "#/definitions/entity"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "icon": {
+                        "$ref": "#/definitions/icon"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
         }
       ]
+    },
+    "entity": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"
     }
   }
 }
