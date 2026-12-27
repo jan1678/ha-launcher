@@ -9,11 +9,11 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        applicationId = "de.halauncher"
+        applicationId = "io.github.jan1678.halauncher"
         minSdk = 35
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.11"
+        versionCode = 12
+        versionName = "0.12"
     }
     buildFeatures { compose = true }
 }

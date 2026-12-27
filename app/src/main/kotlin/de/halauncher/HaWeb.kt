@@ -31,6 +31,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
+/** Was eine Seite aus dem Web an andere Apps weiterreichen darf. */
+private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "geo")
+
 private fun sameOrigin(a: Uri, b: Uri) = a.scheme == b.scheme && a.encodedAuthority == b.encodedAuthority
 
 /** Die Anmeldeseite von Home Assistant; fängt den Rücksprung mit dem Code ab. */
@@ -156,8 +159,10 @@ fun HaWebPage(ha: HaClient, path: String, reload: Int, onSetup: () -> Unit) {
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             if (sameOrigin(request.url, Uri.parse(url))) return false
-                            // Fremde Seiten im Browser öffnen.
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                            // Fremde Seiten im Browser öffnen. Andere Adressarten erreichen keine Apps.
+                            if (request.url.scheme in EXTERNAL_SCHEMES) runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE))
+                            }
                             return true
                         }
 
