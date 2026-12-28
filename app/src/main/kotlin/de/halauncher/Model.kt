@@ -53,12 +53,36 @@ sealed interface Card {
     data class Entity(
         override val id: String,
         val kind: EntityKind,
+        /** Leer bei einem Button, der nur eine Aktion auslöst. */
         val entity: String,
         val name: String? = null,
         val icon: String? = null,
         val min: Double = 0.0,
         val max: Double = 100.0,
+        /** Bedienelemente einer Kachel, wie die „features“ in HA. */
+        val features: List<String> = emptyList(),
+        val tap: HaAction? = null,
+        val severity: Severity? = null,
     ) : Card
+
+    /** Überschrift innerhalb eines Abschnitts. */
+    data class Heading(override val id: String, val text: String, val icon: String? = null) : Card
+
+    /** Verlauf einer oder mehrerer Entitäten. */
+    data class History(override val id: String, val title: String? = null, val rows: List<EntityRow> = emptyList(), val hours: Int = 24) : Card
+
+    /** Mehrere Entitäten nebeneinander, wie die HA-„glance“-Karte. */
+    data class Glance(override val id: String, val title: String? = null, val rows: List<EntityRow> = emptyList(), val columns: Int = 4) : Card
+
+    data class Weather(override val id: String, val entity: String, val name: String? = null) : Card
+
+    /** Eine Zeile kleiner Schaltflächen, wie die Mushroom-Chips. */
+    data class Chips(override val id: String, val chips: List<Chip> = emptyList()) : Card
+
+    /** Eine Karte mit Bedingungen für ihre Sichtbarkeit oder eigener Breite. */
+    data class Placed(val inner: Card, val visibility: List<Condition> = emptyList(), val columns: Int? = null) : Card {
+        override val id get() = inner.id
+    }
 
     /** Liste mehrerer Entitäten, wie die HA-„entities“-Karte. */
     data class Entities(override val id: String, val title: String? = null, val rows: List<EntityRow> = emptyList()) : Card
@@ -76,13 +100,54 @@ sealed interface Card {
     data class Latest(override val id: String) : Card
 }
 
+/** Die Karte ohne ihre Angaben zu Sichtbarkeit und Breite. */
+val Card.content: Card get() = if (this is Card.Placed) inner else this
+
+fun Card.withContent(card: Card): Card = if (this is Card.Placed && card !is Card.Placed) copy(inner = card) else card
+
+enum class ActionKind(val yaml: String) {
+    MORE_INFO("more-info"), TOGGLE("toggle"), PERFORM("perform-action"), NAVIGATE("navigate"), URL("url"), NONE("none")
+}
+
+/** Was ein Tippen auslöst, in der Schreibweise von „tap_action“. */
+data class HaAction(
+    val kind: ActionKind,
+    val service: String? = null,
+    val target: String? = null,
+    val data: Map<String, Any> = emptyMap(),
+    val path: String? = null,
+    val confirm: Boolean = false,
+)
+
+data class Condition(val entity: String, val state: String, val negate: Boolean = false) {
+    fun met(current: String?) = current != null && (current == state) != negate
+}
+
+data class Chip(
+    val entity: String? = null,
+    val name: String? = null,
+    val icon: String? = null,
+    val tap: HaAction? = null,
+    val visibility: List<Condition> = emptyList(),
+    /** Was neben dem Symbol steht: „state“ (ohne Angabe), „name“, „name-state“ oder „none“. */
+    val content: String? = null,
+)
+
+/** Schwellen einer Messanzeige. */
+data class Severity(val green: Double, val yellow: Double, val red: Double)
+
+val CHIP_CONTENTS = listOf("state", "name", "name-state", "none")
+
+val TILE_FEATURES = listOf("light-brightness", "cover-open-close", "cover-position", "fan-speed", "media-player-playback", "media-player-volume-slider", "target-temperature")
+
 enum class EntityKind(val yaml: String) {
-    TILE("tile"), BUTTON("button"), GAUGE("gauge");
+    TILE("tile"), BUTTON("button"), GAUGE("gauge"), ENTITY("entity");
 
     val label get() = when (this) {
         TILE -> tr("Kachel", "tile")
         BUTTON -> "Button"
         GAUGE -> tr("Messanzeige", "gauge")
+        ENTITY -> tr("großer Wert", "large value")
     }
 }
 
@@ -100,7 +165,13 @@ data class HaConfig(val internalUrl: String? = null, val externalUrl: String? = 
 }
 
 data class Section(val id: String, val title: String, val icon: String = "star", val cards: List<Card> = emptyList())
-data class ViewDef(val id: String, val title: String, val sections: List<Section> = emptyList())
+data class ViewDef(
+    val id: String,
+    val title: String,
+    val sections: List<Section> = emptyList(),
+    /** Adresse der HA-Ansicht, aus der diese importiert wurde; „navigate“ führt dann hierher. */
+    val path: String? = null,
+)
 /** Eine Seite hat entweder eigene Ansichten oder zeigt unter [path] eine Seite aus Home Assistant. */
 data class Page(
     val id: String,
@@ -165,14 +236,19 @@ data class LayoutData(
     val views get() = pages.flatMap { it.views }
     val sections get() = views.flatMap { it.sections }
     val cards get() = sections.flatMap { it.cards }
-    val entityIds get() = cards.flatMapTo(HashSet()) { card ->
-        when (card) {
-            is Card.Entity -> listOf(card.entity)
-            is Card.Entities -> card.rows.map { it.entity }
-            else -> emptyList()
-        }
+    val entityIds get() = cards.flatMapTo(HashSet(), ::entitiesOf)
+
+    private fun entitiesOf(card: Card): List<String> = when (card) {
+        is Card.Placed -> card.visibility.map { it.entity } + entitiesOf(card.inner)
+        is Card.Entity -> listOfNotNull(card.entity.ifEmpty { null })
+        is Card.Entities -> card.rows.map { it.entity }
+        is Card.History -> card.rows.map { it.entity }
+        is Card.Glance -> card.rows.map { it.entity }
+        is Card.Weather -> listOf(card.entity)
+        is Card.Chips -> card.chips.flatMap { chip -> listOfNotNull(chip.entity) + chip.visibility.map { it.entity } }
+        else -> emptyList()
     }
-    val widgetCardIds get() = cards.filterIsInstance<Card.Widget>().map { it.id }.toSet()
+    val widgetCardIds get() = cards.map { it.content }.filterIsInstance<Card.Widget>().map { it.id }.toSet()
     val startPage get() = pages.firstOrNull { it.id == settings.startPage } ?: pages.first()
 
     fun appConfig(refs: List<String>): AppConfig = refs.firstNotNullOfOrNull { apps[it] } ?: AppConfig()
@@ -191,10 +267,13 @@ data class LayoutData(
     fun updateView(id: String, change: (ViewDef) -> ViewDef) = mapViews { if (it.id == id) change(it) else it }
     fun updateSection(id: String, change: (Section) -> Section) = mapSections { if (it.id == id) change(it) else it }
 
-    fun updateCard(card: Card) = mapSections { s -> s.copy(cards = s.cards.map { if (it.id == card.id) card else it }) }
+    fun updateCard(card: Card) = mapSections { s -> s.copy(cards = s.cards.map { if (it.id == card.id) it.withContent(card) else it }) }
     fun removeCard(cardId: String) = mapSections { s -> s.copy(cards = s.cards.filterNot { it.id == cardId }) }
     fun addCard(sectionId: String, card: Card) = updateSection(sectionId) { it.copy(cards = it.cards + card) }
-    fun card(cardId: String) = cards.firstOrNull { it.id == cardId }
+    fun card(cardId: String) = stored(cardId)?.content
+
+    /** Die Karte samt Sichtbarkeit und Breite, etwa zum Verschieben. */
+    private fun stored(cardId: String) = cards.firstOrNull { it.id == cardId }
 
     fun shiftCard(cardId: String, by: Int) = mapSections { s ->
         val card = s.cards.firstOrNull { it.id == cardId }
@@ -203,7 +282,7 @@ data class LayoutData(
 
     /** Setzt die Karte an die Stelle von [targetCardId], auch in einem anderen Abschnitt. */
     fun dropOnCard(cardId: String, targetCardId: String): LayoutData {
-        val card = card(cardId) ?: return this
+        val card = stored(cardId) ?: return this
         val from = sections.first { s -> s.cards.any { it.id == cardId } }
         val to = sections.firstOrNull { s -> s.cards.any { it.id == targetCardId } } ?: return this
         if (cardId == targetCardId) return this
@@ -225,7 +304,7 @@ data class LayoutData(
     }
 
     fun moveCardToSection(cardId: String, sectionId: String): LayoutData {
-        val card = card(cardId) ?: return this
+        val card = stored(cardId) ?: return this
         return removeCard(cardId).addCard(sectionId, card)
     }
 

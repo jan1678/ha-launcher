@@ -63,6 +63,8 @@ class DashboardActions(
     val setupWidget: (Card.Widget) -> Unit,
     val openSettings: () -> Unit,
     val entity: (String) -> Unit,
+    /** Führt eine „tap_action“ aus; die zweite Angabe ist die Entität der Karte. */
+    val action: (HaAction, String?) -> Unit,
     val hint: (String) -> Unit,
 )
 
@@ -155,7 +157,8 @@ fun DashboardView(
         view.sections.forEach { section -> key(section.id) {
             val holdsDragged = section.cards.any { it.id == drag.card }
             Column(Modifier.zIndex(if (holdsDragged) 1f else 0f).padding(bottom = 20.dp)) {
-                if (section.cards.isNotEmpty() || edit || empty) {
+                // Ohne Titel entfällt die Kopfzeile, außer beim Bearbeiten.
+                if (edit || empty || section.cards.isNotEmpty() && section.title.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         MdiIcon(section.icon, size = 20.dp, tint = colors.secondaryText)
                         Spacer(Modifier.width(8.dp))
@@ -163,8 +166,23 @@ fun DashboardView(
                         if (edit) MdiButton("pencil", tr("Abschnitt ${section.title} bearbeiten", "Edit section ${section.title}"), { actions.editSection(section) }, colors.primary)
                     }
                 }
-                SectionGrid(section.cards.map { span(it, layout.settings.iconsPerRow) }, layout.settings.rowHeight, Modifier.fillMaxWidth()) {
-                    section.cards.forEach { card ->
+                // Beim Bearbeiten sind auch die Karten zu sehen, deren Bedingung gerade nicht zutrifft.
+                val shown = section.cards.filter { card ->
+                    edit || card !is Card.Placed || card.visibility.all { it.met(ha.states[it.entity]?.state) }
+                }
+                val spans = shown.map { card ->
+                    val content = card.content
+                    // Ein Verlauf nur aus Zuständen braucht keine Höhe für Kurven.
+                    val span = if (content is Card.History && content.rows.all { row -> ha.states[row.entity]?.let { it.state.toDoubleOrNull() == null && it.attributes.optString("unit_of_measurement").isEmpty() } == true }) {
+                        Span(12, 1 + content.rows.size)
+                    } else {
+                        span(content, layout.settings.iconsPerRow)
+                    }
+                    val columns = (card as? Card.Placed)?.columns
+                    if (columns == null) span else resized(card.content, span, columns)
+                }
+                SectionGrid(spans, layout.settings.rowHeight, Modifier.fillMaxWidth()) {
+                    shown.map { it.content }.forEach { card ->
                         key(card.id) {
                             CardSlot(card, layout, apps, repository, widgets, widgetIds[card.id], notifications, ha, edit, drag, actions)
                         }
@@ -177,6 +195,21 @@ fun DashboardView(
     }
 }
 
+private const val NARROW_HEIGHT = 96
+
+/** Die Höhe zu einer abweichenden Breite: Schmale Kacheln werden höher, schmale Messanzeigen niedriger. */
+private fun resized(card: Card, span: Span, columns: Int): Span {
+    return when {
+        card !is Card.Entity || columns > 4 -> span.copy(columns = columns)
+        card.kind == EntityKind.GAUGE -> Span(columns, 2)
+        // Niedriger als zwei Zeilen; neben höheren Karten wird die Kachel mitgestreckt.
+        card.kind == EntityKind.TILE && card.features.isEmpty() -> Span(columns, 2, NARROW_HEIGHT)
+        card.kind == EntityKind.TILE -> Span(columns, 2 + card.features.size)
+        card.kind == EntityKind.BUTTON -> Span(columns, 2, NARROW_HEIGHT)
+        else -> span.copy(columns = columns)
+    }
+}
+
 private fun span(card: Card, iconsPerRow: Int): Span {
     val style = when (card) {
         is Card.App -> card.style
@@ -186,11 +219,18 @@ private fun span(card: Card, iconsPerRow: Int): Span {
         is Card.Widget -> return Span(card.columns, card.rows)
         is Card.Latest -> return Span(12, 3)
         is Card.Entity -> return when (card.kind) {
-            EntityKind.TILE -> Span(6, 1)
-            EntityKind.BUTTON -> Span(4, 2)
-            EntityKind.GAUGE -> Span(6, 3)
+            EntityKind.TILE -> Span(6, 1 + card.features.size)
+            EntityKind.ENTITY -> Span(6, 2)
+            EntityKind.BUTTON -> Span(4, 2, NARROW_HEIGHT)
+            EntityKind.GAUGE -> Span(4, 2)
         }
         is Card.Entities -> return Span(12, (card.rows.size + if (card.title != null) 1 else 0).coerceAtLeast(1))
+        is Card.Heading -> return Span(12, 1, 40)
+        is Card.Chips -> return Span(12, 1, CONTENT_HEIGHT)
+        is Card.History -> return Span(12, 4)
+        is Card.Weather -> return Span(12, 3)
+        is Card.Glance -> return Span(12, (card.rows.size + card.columns - 1) / card.columns * 2 + if (card.title != null) 1 else 0)
+        is Card.Placed -> return span(card.inner, iconsPerRow)
     }
     return if (style == CardStyle.ICON) Span(12 / iconsPerRow, 2, IconCellHeight.value.toInt()) else Span(6, 1)
 }
@@ -259,6 +299,15 @@ private fun CardSlot(
             Box(Modifier.fillMaxSize().then(click)) {
                 if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
                 else if (card is Card.Entity) EntityCard(card, ha, actions.hint)
+                else if (card is Card.Heading) HeadingCard(card)
+                else if (card is Card.History) HistoryCard(card, ha)
+                else if (card is Card.Weather) WeatherCard(card, ha)
+                else if (card is Card.Glance) GlanceCard(card, ha, actions.entity, { actions.menu(card) })
+                else if (card is Card.Chips) ChipsCard(
+                    card, ha,
+                    { chip -> chip.tap?.let { actions.action(it, chip.entity) } ?: chip.entity?.let(actions.entity) ?: Unit },
+                    { actions.menu(card) },
+                )
                 else if (card is Card.Entities) EntitiesCard(card, ha, actions.entity, { actions.menu(card) }, actions.hint)
                 else CardContent(card, layout, apps, repository, if (layout.settings.badges) notifications.badges else emptyMap(), edit)
             }
@@ -325,7 +374,7 @@ private fun CardContent(
             image = CardImage(mdi = card.icon)
             detail = host(card.url)
         }
-        is Card.Widget, is Card.Latest, is Card.Entity, is Card.Entities -> return
+        else -> return
     }
     if (style == CardStyle.ICON) IconCell(image, label, layout.settings.iconsPerRow, badge = badge) else TileCell(image, label, detail, badge)
 }

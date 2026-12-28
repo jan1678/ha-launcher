@@ -45,16 +45,19 @@ object LayoutFile {
             if (page.path != null) linkedMapOf("path" to page.path)
             else linkedMapOf(
                 "views" to page.views.map { view ->
-                    linkedMapOf(
-                        "title" to view.title,
-                        "sections" to view.sections.map { section ->
-                            linkedMapOf(
-                                "title" to section.title,
-                                "icon" to "mdi:${section.icon}",
-                                "cards" to section.cards.map(::encodeCard),
-                            )
-                        },
-                    )
+                    linkedMapOf<String, Any>("title" to view.title).apply {
+                        view.path?.let { put("path", it) }
+                        put(
+                            "sections",
+                            view.sections.map { section ->
+                                linkedMapOf(
+                                    "title" to section.title,
+                                    "icon" to "mdi:${section.icon}",
+                                    "cards" to section.cards.map(::encodeCard),
+                                )
+                            },
+                        )
+                    }
                 },
             )
         root["pages"] = layout.pages.map { page ->
@@ -113,15 +116,64 @@ object LayoutFile {
         is Card.Entity -> linkedMapOf<String, Any>("type" to card.kind.yaml, "entity" to card.entity).apply {
             card.name?.let { put("name", it) }
             card.icon?.let { put("icon", "mdi:$it") }
+            if (card.entity.isEmpty()) remove("entity")
             if (card.kind == EntityKind.GAUGE) {
                 put("min", number(card.min))
                 put("max", number(card.max))
+                card.severity?.let { put("severity", linkedMapOf("green" to number(it.green), "yellow" to number(it.yellow), "red" to number(it.red))) }
             }
+            if (card.features.isNotEmpty()) put("features", card.features)
+            card.tap?.let { put("tap_action", encodeAction(it)) }
+        }
+        is Card.Heading -> linkedMapOf<String, Any>("type" to "heading", "heading" to card.text).apply {
+            card.icon?.let { put("icon", "mdi:$it") }
+        }
+        is Card.History -> linkedMapOf<String, Any>("type" to "history-graph").apply {
+            card.title?.let { put("title", it) }
+            put("hours_to_show", card.hours)
+            put("entities", card.rows.map(::encodeRow))
+        }
+        is Card.Glance -> linkedMapOf<String, Any>("type" to "glance").apply {
+            card.title?.let { put("title", it) }
+            put("columns", card.columns)
+            put("entities", card.rows.map(::encodeRow))
+        }
+        is Card.Weather -> linkedMapOf<String, Any>("type" to "weather-forecast", "entity" to card.entity).apply {
+            card.name?.let { put("name", it) }
+        }
+        is Card.Chips -> linkedMapOf("type" to "chips", "chips" to card.chips.map(::encodeChip))
+        is Card.Placed -> {
+            val inner = encodeCard(card.inner)
+            // Aus der Kurzform einer App wird dafür wieder die lange.
+            val map = LinkedHashMap<Any?, Any?>(if (inner is Map<*, *>) inner else linkedMapOf("type" to "app", "app" to inner))
+            if (card.visibility.isNotEmpty()) map["visibility"] = card.visibility.map(::encodeCondition)
+            card.columns?.let { map["grid_options"] = linkedMapOf("columns" to it) }
+            map
         }
         is Card.Entities -> linkedMapOf<String, Any>("type" to "entities").apply {
             card.title?.let { put("title", it) }
             put("entities", card.rows.map(::encodeRow))
         }
+    }
+
+    private fun encodeAction(action: HaAction) = linkedMapOf<String, Any>("action" to action.kind.yaml).apply {
+        action.service?.let { put("perform_action", it) }
+        action.target?.let { put("target", linkedMapOf("entity_id" to it)) }
+        if (action.data.isNotEmpty()) put("data", action.data)
+        action.path?.let { put(if (action.kind == ActionKind.URL) "url_path" else "navigation_path", it) }
+        if (action.confirm) put("confirmation", true)
+    }
+
+    private fun encodeCondition(c: Condition) =
+        linkedMapOf("condition" to "state", "entity" to c.entity, (if (c.negate) "state_not" else "state") to c.state)
+
+    private fun encodeChip(chip: Chip) = linkedMapOf<String, Any>().apply {
+        chip.entity?.let { put("entity", it) }
+        chip.name?.let { put("name", it) }
+        chip.icon?.let { put("icon", "mdi:$it") }
+        chip.content?.let { put("content_info", it) }
+        chip.tap?.let { put("tap_action", encodeAction(it)) }
+        if (chip.visibility.isNotEmpty()) put("visibility", chip.visibility.map(::encodeCondition))
     }
 
     private fun number(value: Double): Any = if (value == value.toLong().toDouble()) value.toLong() else value
@@ -174,7 +226,7 @@ object LayoutFile {
             }
             val viewsNode = page.need("views")
             val views = viewsNode.list().mapIndexed { v, viewNode ->
-                val view = viewNode.fields("title", "sections")
+                val view = viewNode.fields("title", "sections", "path")
                 val viewId = "$pageId/$v"
                 val sections = view["sections"]?.list().orEmpty().mapIndexed { s, sectionNode ->
                     val section = sectionNode.fields("title", "icon", "cards")
@@ -184,7 +236,7 @@ object LayoutFile {
                     }
                     Section(sectionId, section.need("title").text(), section["icon"]?.icon() ?: "star", cards)
                 }
-                ViewDef(viewId, view.need("title").text(), sections)
+                ViewDef(viewId, view.need("title").text(), sections, view["path"]?.text())
             }
             if (views.isEmpty()) viewsNode.fail(tr("Jede Seite braucht mindestens eine Ansicht", "Every page needs at least one view"))
             Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", views, hidden = hidden)
@@ -244,8 +296,49 @@ object LayoutFile {
         )
     }
 
+    private fun decodeAction(node: Yaml): HaAction {
+        val f = node.fields("action", "perform_action", "service", "target", "data", "service_data", "navigation_path", "url_path", "confirmation")
+        val kinds = ActionKind.entries.associateBy { it.yaml } + ("call-service" to ActionKind.PERFORM)
+        val kind = f.need("action").oneOf(kinds)
+        val service = (f["perform_action"] ?: f["service"])?.let { s -> s.text().also { if (!entityId.matches(it)) s.fail(tr("Dienst in der Form light.turn_on angeben", "Enter the action as light.turn_on")) } }
+        if (kind == ActionKind.PERFORM && service == null) node.fail(tr("Das Feld „perform_action“ fehlt", "The field “perform_action” is missing"))
+        val path = when (kind) {
+            ActionKind.URL -> f.need("url_path").text().also { if (!isWebUrl(it)) f.need("url_path").fail(tr("Adresse mit http:// oder https:// angeben", "Enter an address with http:// or https://")) }
+            ActionKind.NAVIGATE -> f.need("navigation_path").text().also { if (!it.startsWith("/") || it.startsWith("//")) f.need("navigation_path").fail(tr("Der Pfad beginnt mit einem /, z. B. /lovelace/0", "The path starts with a /, e.g. /lovelace/0")) }
+            else -> null
+        }
+        @Suppress("UNCHECKED_CAST")
+        val data = ((f["data"] ?: f["service_data"])?.let { it.entries(); it.value() } as Map<String, Any>?).orEmpty()
+        return HaAction(
+            kind, service, f["target"]?.fields("entity_id")?.need("entity_id")?.entityId(), data, path,
+            f["confirmation"]?.bool() ?: false,
+        )
+    }
+
+    private fun decodeConditions(node: Yaml) = node.list().map { item ->
+        val f = item.fields("condition", "entity", "state", "state_not")
+        f["condition"]?.let { if (it.text() != "state") it.fail(tr("Nur die Bedingung „state“ wird unterstützt", "Only the condition “state” is supported")) }
+        val not = f["state_not"]
+        Condition(f.need("entity").entityId(), (not ?: f.need("state")).text(), not != null)
+    }
+
+    private fun decodeRows(node: Yaml) = node.list().map { row ->
+        if (row.isText) EntityRow(row.entityId()) else {
+            val r = row.fields("entity", "name", "icon")
+            EntityRow(r.need("entity").entityId(), r["name"]?.text(), r["icon"]?.icon())
+        }
+    }
+
     private fun decodeCard(node: Yaml, position: String, widgetIds: MutableSet<String>): Card {
         if (node.isText) return Card.App(position, node.text())
+        val entries = node.entries().toMap()
+        val visibility = entries["visibility"]?.let(::decodeConditions).orEmpty()
+        val columns = entries["grid_options"]?.fields("columns")?.get("columns")?.number(1..12)
+        val card = decodeContent(node.without(setOf("visibility", "grid_options")), position, widgetIds)
+        return if (visibility.isEmpty() && columns == null) card else Card.Placed(card, visibility, columns)
+    }
+
+    private fun decodeContent(node: Yaml, position: String, widgetIds: MutableSet<String>): Card {
         val type = node.entries().firstOrNull { it.first == "type" }?.second ?: node.fail(tr("Das Feld „type“ fehlt", "The field “type” is missing"))
         return when (type.text()) {
             "app" -> {
@@ -285,28 +378,70 @@ object LayoutFile {
                 node.fields("type")
                 Card.Latest(position)
             }
-            "tile", "button", "gauge" -> {
+            "tile", "button", "gauge", "entity" -> {
                 val kind = type.oneOf(entityKinds)
-                val f = if (kind == EntityKind.GAUGE) node.fields("type", "entity", "name", "icon", "min", "max")
-                else node.fields("type", "entity", "name", "icon")
+                val common = arrayOf("type", "entity", "name", "icon", "tap_action")
+                val f = when (kind) {
+                    EntityKind.GAUGE -> node.fields(*common, "min", "max", "severity")
+                    EntityKind.TILE -> node.fields(*common, "features")
+                    else -> node.fields(*common)
+                }
+                val tap = f["tap_action"]?.let(::decodeAction)
+                // Ein Button darf auch nur eine Aktion auslösen.
+                val entity = if (kind == EntityKind.BUTTON && tap != null) f["entity"]?.entityId().orEmpty() else f.need("entity").entityId()
+                val features = f["features"]?.list().orEmpty().map { item ->
+                    val name = if (item.isText) item.text() else item.fields("type").need("type").text()
+                    if (name !in TILE_FEATURES) item.fail(tr("Erlaubt sind: ${TILE_FEATURES.joinToString()}", "Allowed: ${TILE_FEATURES.joinToString()}"))
+                    name
+                }
+                val severity = f["severity"]?.fields("green", "yellow", "red")?.let {
+                    Severity(it.need("green").decimal(), it.need("yellow").decimal(), it.need("red").decimal())
+                }
                 Card.Entity(
-                    position, kind, f.need("entity").entityId(), f["name"]?.text(), f["icon"]?.icon(),
-                    f["min"]?.decimal() ?: 0.0, f["max"]?.decimal() ?: 100.0,
+                    position, kind, entity, f["name"]?.text(), f["icon"]?.icon(),
+                    f["min"]?.decimal() ?: 0.0, f["max"]?.decimal() ?: 100.0, features, tap, severity,
                 )
             }
             "entities" -> {
                 val f = node.fields("type", "title", "entities")
-                val rows = f.need("entities").list().map { row ->
-                    if (row.isText) EntityRow(row.entityId()) else {
-                        val r = row.fields("entity", "name", "icon")
-                        EntityRow(r.need("entity").entityId(), r["name"]?.text(), r["icon"]?.icon())
-                    }
-                }
-                Card.Entities(position, f["title"]?.text(), rows)
+                Card.Entities(position, f["title"]?.text(), decodeRows(f.need("entities")))
             }
-            else -> type.fail(tr("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities", "Unknown card type. Allowed: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities"))
+            "heading" -> {
+                val f = node.fields("type", "heading", "icon")
+                Card.Heading(position, f.need("heading").text(), f["icon"]?.icon())
+            }
+            "history-graph" -> {
+                val f = node.fields("type", "title", "entities", "hours_to_show")
+                Card.History(position, f["title"]?.text(), decodeRows(f.need("entities")), f["hours_to_show"]?.number(1..168) ?: 24)
+            }
+            "glance" -> {
+                val f = node.fields("type", "title", "entities", "columns")
+                Card.Glance(position, f["title"]?.text(), decodeRows(f.need("entities")), f["columns"]?.number(1..6) ?: 4)
+            }
+            "weather-forecast" -> {
+                val f = node.fields("type", "entity", "name")
+                Card.Weather(position, f.need("entity").entityId(), f["name"]?.text())
+            }
+            "chips" -> {
+                val f = node.fields("type", "chips")
+                Card.Chips(
+                    position,
+                    f.need("chips").list().map { item ->
+                        val c = item.fields("entity", "name", "icon", "content_info", "tap_action", "visibility")
+                        val content = c["content_info"]?.let { node -> node.oneOf(CHIP_CONTENTS.associateWith { it }) }
+                        val entity = c["entity"]?.entityId()
+                        val name = c["name"]?.text()
+                        val icon = c["icon"]?.icon()
+                        if (entity == null && name == null && icon == null) item.fail(tr("Ein Chip braucht „entity“, „name“ oder „icon“", "A chip needs “entity”, “name” or “icon”"))
+                        Chip(entity, name, icon, c["tap_action"]?.let(::decodeAction), c["visibility"]?.let(::decodeConditions).orEmpty(), content)
+                    },
+                )
+            }
+            else -> type.fail(tr("Unbekannter Kartentyp. Erlaubt: $CARD_TYPES", "Unknown card type. Allowed: $CARD_TYPES"))
         }
     }
+
+    private const val CARD_TYPES = "app, folder, shortcut, link, widget, notifications, tile, button, gauge, entity, entities, glance, heading, history-graph, weather-forecast, chips"
 
     /** Version 2 speicherte Widget-Nummern und getrennte Listen für Namen, Symbole und Ausgeblendetes. */
     private fun migrate(yaml: Yaml, widgetProvider: (Int) -> String?, appRef: (String) -> String): Decoded {

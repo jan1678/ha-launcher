@@ -4,6 +4,8 @@ import android.app.Application
 import java.io.File
 
 class LauncherApplication : Application() {
+    /** Anzahl sichtbarer Launcher-Instanzen. */
+    var started = 0
     val apps by lazy { AppRepository(this) }
     val notifications by lazy { Notifications(this) }
     val widgets by lazy { Widgets(this) }

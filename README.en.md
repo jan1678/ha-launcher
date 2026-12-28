@@ -12,13 +12,19 @@ An Android home screen that feels like the [Home Assistant](https://www.home-ass
   <img src="docs/screenshots/ordner.png" width="260" alt="Folder">
 </p>
 
+**[Read the user guide](docs/GUIDE.en.md)**: setup, controls and everything the launcher can do.
+
 ## Features
 
 - **Apps:** search, launch, uninstall, rename, change icon, hide, app shortcuts, private space
 - **Structure:** create your own pages, views and sections; reorder the sidebar and hide pages
 - **Cards:** apps as icon or tile, folders, web links; drag and drop to rearrange, also inside folders; accept shortcuts and widgets from other apps
 - **Android widgets** and **notifications** (badges, a dedicated page, a card for the home screen)
-- **Home Assistant:** sign-in, `tile`, `button`, `entities` and `gauge` cards with live states, dashboards as pages
+- **Home Assistant:**
+  - native cards with live states: tile with controls, button, gauge, history graph, glance, weather, chips
+  - create your own [action buttons](docs/GUIDE.en.md#action-buttons), optionally asking before they run
+  - detail dialog with controls and history
+  - convert [dashboards](docs/GUIDE.en.md#using-your-dashboards) into native cards, including common Mushroom cards, or show them unchanged as a page
 - **Configuration:** one YAML file, editable in the app, synced through Google Drive
 
 ## Status
@@ -54,6 +60,8 @@ Linux and macOS:
 Tests: `./gradlew :app:testDebugUnitTest`
 
 ## First steps
+
+The [user guide](docs/GUIDE.en.md) has the details. In short:
 
 1. Open the launcher and tap „Als Startbildschirm festlegen“ (set as home screen).
 2. Tap the pencil at the top to add cards and sections.

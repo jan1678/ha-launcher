@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.jan1678.halauncher"
         minSdk = 35
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.13"
+        versionCode = 14
+        versionName = "0.14"
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
     buildFeatures { compose = true }

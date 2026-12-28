@@ -133,12 +133,12 @@ fun OutlineButton(icon: String, label: String, onClick: () -> Unit) {
     val ha = LocalHaColors.current
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).height(56.dp).clip(CardShape)
-            .border(1.dp, ha.primary, CardShape).clickable(onClick = onClick),
+            .border(1.dp, ha.primary, CardShape).clickable(onClick = onClick).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MdiIcon(icon, tint = ha.primary)
         Spacer(Modifier.width(8.dp))
-        Text(label, color = ha.primary, fontWeight = FontWeight.Medium)
+        Text(label, color = ha.primary, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, lineHeight = 18.sp)
     }
 }

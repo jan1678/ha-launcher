@@ -46,11 +46,17 @@ sealed interface Sheet {
     data class Entity(val entity: String) : Sheet
     data class PickEntity(val sectionId: String) : Sheet
     data object PickDashboard : Sheet
+    data class PickHistory(val sectionId: String) : Sheet
+    /** Aktionsknopf anlegen ([cardId] leer) oder seine Aktion ändern. */
+    data class PickActionEntity(val sectionId: String, val cardId: String? = null) : Sheet
+    data class PickAction(val sectionId: String, val cardId: String?, val entity: String, val title: String) : Sheet
+    data object ImportDashboard : Sheet
+    data class ImportView(val path: String, val title: String, val icon: String) : Sheet
 }
 
 sealed interface Dialog {
     data class Name(val title: String, val initial: String, val onOk: (String) -> Unit) : Dialog
-    data class Confirm(val title: String, val text: String, val onOk: () -> Unit) : Dialog
+    data class Confirm(val title: String, val text: String, val ok: String = tr("Löschen", "Delete"), val onOk: () -> Unit) : Dialog
 }
 
 @Composable
@@ -121,7 +127,7 @@ fun LauncherDialog(dialog: Dialog, onClose: () -> Unit) {
             onDismissRequest = onClose,
             title = { Text(dialog.title) },
             text = { Text(dialog.text) },
-            confirmButton = { TextButton({ onClose(); dialog.onOk() }) { Text(tr("Löschen", "Delete")) } },
+            confirmButton = { TextButton({ onClose(); dialog.onOk() }) { Text(dialog.ok) } },
             dismissButton = { TextButton(onClose) { Text(tr("Abbrechen", "Cancel")) } },
         )
     }

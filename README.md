@@ -12,13 +12,19 @@ Ein Android-Startbildschirm, der sich wie die Oberfläche von [Home Assistant](h
   <img src="docs/screenshots/ordner.png" width="260" alt="Ordner">
 </p>
 
+**[Zur Anleitung](docs/ANLEITUNG.md)**: Einrichtung, Bedienung und alle Möglichkeiten.
+
 ## Funktionen
 
 - **Apps:** suchen, starten, deinstallieren, umbenennen, Symbol ändern, ausblenden, App-Verknüpfungen, privater Bereich
 - **Aufbau:** Seiten, Ansichten und Abschnitte frei anlegen; Seitenleiste sortieren und Seiten ausblenden
 - **Karten:** Apps als Icon oder Kachel, Ordner, Links ins Web; Verschieben per Ziehen, auch innerhalb von Ordnern; Verknüpfungen und Widgets aus anderen Apps annehmen
 - **Android-Widgets** und **Benachrichtigungen** (Zähler, eigene Seite, Karte für die Startseite)
-- **Home Assistant:** Anmeldung, Karten `tile`, `button`, `entities`, `gauge` mit Live-Zuständen, Dashboards als eigene Seite
+- **Home Assistant:**
+  - native Karten mit Live-Zuständen: Kachel mit Bedienelementen, Button, Messanzeige, Verlauf, Übersicht, Wetter, Chips
+  - [Aktionsknöpfe](docs/ANLEITUNG.md#aktionsknöpfe) selbst anlegen, auf Wunsch mit Rückfrage
+  - Detaildialog mit Bedienung und Verlauf
+  - [Dashboards](docs/ANLEITUNG.md#dashboards-übernehmen) in native Karten umwandeln, samt gängiger Mushroom-Karten, oder unverändert als eigene Seite zeigen
 - **Konfiguration:** eine YAML-Datei, in der App bearbeitbar, mit Abgleich über Google Drive
 
 ## Stand
@@ -54,6 +60,8 @@ Linux und macOS:
 Tests: `./gradlew :app:testDebugUnitTest`
 
 ## Erste Schritte
+
+Ausführlich in der [Anleitung](docs/ANLEITUNG.md). Kurz:
 
 1. Den Launcher öffnen und auf „Als Startbildschirm festlegen“ tippen.
 2. Oben auf den Stift tippen, um Karten und Abschnitte hinzuzufügen.

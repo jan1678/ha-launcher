@@ -179,6 +179,7 @@ class SettingsActions(
     val editConfig: () -> Unit,
     val login: (HaConfig) -> Unit,
     val addDashboard: () -> Unit,
+    val importDashboard: () -> Unit,
 )
 
 @Composable
@@ -304,6 +305,7 @@ private fun HomeAssistantCard(config: HaConfig, server: HaClient, actions: Setti
         }
         if (server.signedIn) {
             OutlineButton("view-dashboard-outline", tr("HA-Dashboard als Seite hinzufügen", "Add HA dashboard as page"), actions.addDashboard)
+            OutlineButton("import", tr("HA-Dashboard in native Karten umwandeln", "Convert HA dashboard into native cards"), actions.importDashboard)
             TextButton({ server.signOut() }) { Text(tr("Abmelden", "Sign out")) }
         }
     }

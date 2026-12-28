@@ -1,6 +1,11 @@
 package de.halauncher
 
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** Zustand einer Entität, wie ihn Home Assistant liefert. */
@@ -11,7 +16,7 @@ data class EntityState(val id: String, val state: String, val attributes: JSONOb
     val available get() = state != "unavailable" && state != "unknown"
 
     val active get() = available && when (domain) {
-        "light", "switch", "fan", "input_boolean", "binary_sensor", "automation", "script", "humidifier", "siren", "remote" -> state == "on"
+        "light", "switch", "fan", "input_boolean", "schedule", "binary_sensor", "automation", "script", "humidifier", "siren", "remote" -> state == "on"
         "cover", "valve" -> state != "closed"
         "lock" -> state != "locked"
         "person", "device_tracker" -> state == "home"
@@ -54,6 +59,13 @@ data class EntityState(val id: String, val state: String, val attributes: JSONOb
             "climate" -> "thermostat"
             "media_player" -> "cast"
             "person" -> "account"
+            "schedule" -> "calendar-clock"
+            "input_boolean" -> if (active) "toggle-switch-variant" else "toggle-switch-variant-off"
+            "number", "input_number" -> "ray-vertex"
+            "select", "input_select" -> "format-list-bulleted"
+            "update" -> "package-up"
+            "timer" -> "timer-outline"
+            "counter" -> "counter"
             "device_tracker" -> "crosshairs-gps"
             "scene" -> "palette"
             "script" -> "script-text"
@@ -88,6 +100,14 @@ data class EntityState(val id: String, val state: String, val attributes: JSONOb
     /** Zustand zum Anzeigen, in der Sprache des Geräts und mit Einheit. */
     fun display(locale: Locale = Locale.getDefault()): String {
         val unit = attributes.optString("unit_of_measurement")
+        if (deviceClass == "timestamp" || domain in listOf("scene", "button", "input_button")) {
+            // Zeitpunkte in Ortszeit; bei Szenen und Tastern sagt der letzte Aufruf nichts.
+            if (domain != "sensor") return if (available) "" else if (state == "unknown") tr("Unbekannt", "Unknown") else tr("Nicht verfügbar", "Unavailable")
+            runCatching {
+                return OffsetDateTime.parse(state).atZoneSameInstant(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale))
+            }
+        }
         state.toDoubleOrNull()?.let { number ->
             val decimals = state.substringAfter('.', "").length.coerceAtMost(2)
             val text = String.format(locale, "%.${decimals}f", number)
@@ -145,4 +165,66 @@ fun applyEntityEvent(states: MutableMap<String, EntityState>, event: JSONObject)
     event.optJSONArray("r")?.let { removed ->
         for (i in 0 until removed.length()) states.remove(removed.getString(i))
     }
+}
+
+/** Ein Punkt im Verlauf; [time] in Sekunden seit 1970. */
+data class HistoryPoint(val time: Double, val state: String)
+
+/** Antwort von `history/history_during_period` in ihrer Kurzform: „s“ Zustand, „lu“ Zeitpunkt. */
+fun parseHistory(items: JSONArray?): List<HistoryPoint> = (0 until (items?.length() ?: 0)).mapNotNull { i ->
+    val item = items!!.getJSONObject(i)
+    val time = item.optDouble("lu", item.optDouble("lc"))
+    if (time.isNaN()) null else HistoryPoint(time, item.optString("s"))
+}
+
+data class Forecast(val time: String, val condition: String, val high: Double?, val low: Double?)
+
+fun parseForecast(items: JSONArray?): List<Forecast> = (0 until (items?.length() ?: 0)).map { i ->
+    val item = items!!.getJSONObject(i)
+    Forecast(
+        item.optString("datetime"), item.optString("condition"),
+        item.optDouble("temperature").takeUnless { it.isNaN() }, item.optDouble("templow").takeUnless { it.isNaN() },
+    )
+}
+
+fun weatherIcon(condition: String) = when (condition) {
+    "clear-night" -> "weather-night"
+    "cloudy" -> "weather-cloudy"
+    "fog" -> "weather-fog"
+    "hail" -> "weather-hail"
+    "lightning" -> "weather-lightning"
+    "lightning-rainy" -> "weather-lightning-rainy"
+    "partlycloudy" -> "weather-partly-cloudy"
+    "pouring" -> "weather-pouring"
+    "rainy" -> "weather-rainy"
+    "snowy" -> "weather-snowy"
+    "snowy-rainy" -> "weather-snowy-rainy"
+    "sunny" -> "weather-sunny"
+    "windy", "windy-variant" -> "weather-windy"
+    else -> "alert-circle-outline"
+}
+
+fun weatherText(condition: String) = when (condition) {
+    "clear-night" -> tr("Klare Nacht", "Clear night")
+    "cloudy" -> tr("Bewölkt", "Cloudy")
+    "fog" -> tr("Nebel", "Fog")
+    "hail" -> tr("Hagel", "Hail")
+    "lightning" -> tr("Gewitter", "Lightning")
+    "lightning-rainy" -> tr("Gewitterregen", "Thunderstorms")
+    "partlycloudy" -> tr("Teils bewölkt", "Partly cloudy")
+    "pouring" -> tr("Starkregen", "Pouring")
+    "rainy" -> tr("Regen", "Rainy")
+    "snowy" -> tr("Schnee", "Snowy")
+    "snowy-rainy" -> tr("Schneeregen", "Sleet")
+    "sunny" -> tr("Sonnig", "Sunny")
+    "windy", "windy-variant" -> tr("Windig", "Windy")
+    else -> condition
+}
+
+/** Kurze Zahl für die Messanzeige: höchstens eine Nachkommastelle, große Werte ohne. */
+fun gaugeNumber(value: Double, locale: Locale = Locale.getDefault()): String {
+    val decimals = if (kotlin.math.abs(value) >= 100 || value == kotlin.math.floor(value)) 0 else 1
+    val text = String.format(locale, "%.${decimals}f", value)
+    // „-20,0“ nach dem Runden zu „-20“ kürzen.
+    return if (decimals == 1 && text.endsWith('0')) text.dropLast(2) else text
 }

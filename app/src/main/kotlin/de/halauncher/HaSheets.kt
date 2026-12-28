@@ -1,6 +1,10 @@
 package de.halauncher
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,6 +99,15 @@ fun EntityDetail(ha: HaClient, entity: String, failed: (String) -> Unit) {
 
     SheetMenu(state.name) {
         Text(state.display(), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 28.sp, color = colors.text)
+        // Szenen und Taster haben keinen Zustand, dessen Verlauf etwas sagt.
+        val hasHistory = state.domain !in listOf("scene", "button", "input_button")
+        var hours by remember { mutableIntStateOf(24) }
+        if (hasHistory) Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(24 to tr("24 Stunden", "24 hours"), 168 to tr("7 Tage", "7 days")).forEach { (value, label) ->
+                FilterChip(hours == value, { hours = value }, { Text(label) })
+            }
+        }
+        if (hasHistory) HistoryGraph(ha, listOf(EntityRow(entity)), hours, Modifier.fillMaxWidth().height(if (state.state.toDoubleOrNull() != null) 180.dp else 72.dp).padding(horizontal = 24.dp))
         if (!state.available) return@SheetMenu
         when (state.domain) {
             "light" -> {

@@ -14,7 +14,7 @@ import org.snakeyaml.engine.v2.nodes.Tag
 class ConfigError(val line: Int?, message: String) : Exception(if (line == null) message else tr("Zeile $line: $message", "Line $line: $message"))
 
 /** Ein YAML-Knoten, der beim Lesen prüft und Fehler mit Zeile meldet. */
-class Yaml(private val node: Node) {
+class Yaml(private val node: Node, private val ignored: Set<String> = emptySet()) {
     val line: Int? get() = node.startMark.map { it.line + 1 }.orElse(null)
 
     fun fail(message: String): Nothing = throw ConfigError(line, message)
@@ -37,7 +37,7 @@ class Yaml(private val node: Node) {
         isEmpty -> emptyList()
         node is MappingNode -> {
             val seen = HashSet<String>()
-            node.value.map { tuple ->
+            node.value.filter { (it.keyNode as? ScalarNode)?.value !in ignored }.map { tuple ->
                 val key = Yaml(tuple.keyNode)
                 val name = key.text()
                 if (!seen.add(name)) key.fail(tr("„$name“ kommt doppelt vor", "“$name” appears twice"))
@@ -45,6 +45,24 @@ class Yaml(private val node: Node) {
             }
         }
         else -> fail(tr("Hier werden Felder der Form „name: wert“ erwartet", "Fields of the form “name: value” expected here"))
+    }
+
+    /** Dieselbe Zuordnung ohne die genannten Felder. */
+    fun without(keys: Set<String>) = Yaml(node, keys)
+
+    /** Beliebiger Wert mit seinem YAML-Typ, für die Daten einer Aktion. */
+    fun value(): Any = when (node) {
+        is MappingNode -> entries().associate { it.first to it.second.value() }
+        is SequenceNode -> list().map { it.value() }
+        else -> {
+            val text = text()
+            when ((node as ScalarNode).tag) {
+                Tag.BOOL -> text.lowercase() == "true"
+                Tag.INT -> text.toLongOrNull() ?: text
+                Tag.FLOAT -> text.toDoubleOrNull() ?: text
+                else -> text
+            }
+        }
     }
 
     fun list(): List<Yaml> = when {

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 import kotlinx.coroutines.launch
 
 private const val APPS = "apps"
@@ -159,6 +160,11 @@ fun LauncherApp(
     BackHandler(enabled = edit && !drawer.isOpen) { edit = false }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
+    /** Von „navigate“: gesuchte Ansicht, Rückweg und eine HA-Seite ohne eigene Entsprechung. */
+    var wantedView by remember { mutableStateOf<String?>(null) }
+    var returnTo by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var webPath by remember { mutableStateOf<String?>(null) }
+
     ModalNavigationDrawer(
         drawerState = drawer,
         // Im eingebetteten Dashboard gehört das Wischen der Webseite.
@@ -166,7 +172,7 @@ fun LauncherApp(
         drawerContent = {
             Sidebar(
                 drawer, data.pages.filter { !it.hidden || it.id == start }, settings, current, badges.values.sum(),
-                onSelect = { open(it) },
+                onSelect = { returnTo = null; open(it) },
                 onAddPage = ::addPage,
                 onEditSidebar = { editSidebar = true },
                 onPageMenu = { sheet = Sheet.PageMenu(it) },
@@ -210,6 +216,69 @@ fun LauncherApp(
                     layout.update { it.updateView(view.id) { v -> v.copy(sections = listOf(created)) } }
                 }
                 sheet = Sheet.PickWidget(section.id)
+            }
+            /** Zeigt die Ansicht zu einem HA-Pfad: eine importierte, eine eingebundene Seite oder die HA-Oberfläche. */
+            fun navigate(path: String) {
+                val pages = layout.data.pages
+                val owner = pages.firstOrNull { p -> p.views.any { it.path == path } }
+                val embedded = pages.firstOrNull { it.path == path }
+                when {
+                    owner != null -> {
+                        returnTo = current to shownView?.id
+                        wantedView = owner.views.first { it.path == path }.id
+                        if (owner.id != current) open(owner.id)
+                    }
+                    embedded != null -> open(embedded.id)
+                    else -> webPath = path
+                }
+            }
+
+            fun runAction(action: HaAction, entity: String?) {
+                val target = action.target ?: entity?.ifEmpty { null }
+                fun run() {
+                    when (action.kind) {
+                        ActionKind.MORE_INFO -> target?.let { sheet = Sheet.Entity(it) }
+                        ActionKind.TOGGLE -> target?.let { id ->
+                            val toggle = server.states[id]?.toggle()
+                            // Schlösser und Tore schalten nie von selbst; dann öffnet sich der Dialog.
+                            if (toggle != null) server.call(toggle.first, toggle.second, id, failed = ::hint) else sheet = Sheet.Entity(id)
+                        }
+                        ActionKind.PERFORM -> action.service?.let { service ->
+                            // Ohne eigenes Ziel meint die Aktion keine Entität, etwa bei Skripten mit Daten.
+                            server.call(service.substringBefore('.'), service.substringAfter('.'), action.target.orEmpty(), JSONObject(action.data), ::hint)
+                        }
+                        ActionKind.NAVIGATE -> action.path?.let(::navigate)
+                        ActionKind.URL -> action.path?.let { repository.openLink(it) }
+                        ActionKind.NONE -> Unit
+                    }
+                }
+                val sensitive = action.kind == ActionKind.PERFORM && action.target?.let { id ->
+                    val domain = id.substringBefore('.')
+                    domain == "lock" || domain == "alarm_control_panel" ||
+                        domain == "cover" && server.states[id]?.deviceClass in listOf("garage", "gate", "door")
+                } == true
+                if (action.confirm || sensitive) {
+                    val what = listOfNotNull(action.service, target?.let { server.states[it]?.name ?: it }).joinToString(" · ")
+                    dialog = Dialog.Confirm(tr("Wirklich ausführen?", "Really run this?"), what, tr("Ausführen", "Run")) { run() }
+                } else {
+                    run()
+                }
+            }
+
+            // Nach „navigate“ die gesuchte Ansicht aufschlagen.
+            LaunchedEffect(wantedView, views) {
+                val index = views.indexOfFirst { it.id == wantedView }
+                if (index >= 0) {
+                    pager.scrollToPage(index)
+                    wantedView = null
+                }
+            }
+            BackHandler(enabled = returnTo != null && !drawer.isOpen) {
+                returnTo?.let { (page, view) ->
+                    wantedView = view
+                    if (page != current) open(page)
+                }
+                returnTo = null
             }
             LaunchedEffect(homePresses) {
                 if (homePresses != handledPresses) {
@@ -328,12 +397,16 @@ fun LauncherApp(
                                             is Card.Widget -> Unit
                                             is Card.Latest -> open(NOTES)
                                             is Card.Entity -> {
+                                                val tap = card.tap
                                                 val toggle = server.states[card.entity]?.toggle()
-                                                if (card.kind == EntityKind.BUTTON && toggle != null) {
+                                                if (tap != null) runAction(tap, card.entity)
+                                                else if (card.kind == EntityKind.BUTTON && toggle != null) {
                                                     server.call(toggle.first, toggle.second, card.entity, failed = ::hint)
                                                 } else sheet = Sheet.Entity(card.entity)
                                             }
-                                            is Card.Entities -> Unit
+                                            is Card.Weather -> sheet = Sheet.Entity(card.entity)
+                                            is Card.History -> card.rows.singleOrNull()?.let { sheet = Sheet.Entity(it.entity) }
+                                            is Card.Entities, is Card.Glance, is Card.Chips, is Card.Heading, is Card.Placed -> Unit
                                         }
                                     },
                                     menu = { card ->
@@ -353,6 +426,7 @@ fun LauncherApp(
                                     openSettings = { open(SETTINGS) },
                                     entity = { sheet = Sheet.Entity(it) },
                                     hint = ::hint,
+                                    action = ::runAction,
                                 ),
                                 modifier = if (edit) Modifier else Modifier.nestedScroll(swipeUp),
                             )
@@ -376,6 +450,7 @@ fun LauncherApp(
                                         if (config.internalUrl != null) onLocalNetwork { open(LOGIN) } else open(LOGIN)
                                     },
                                     addDashboard = { sheet = Sheet.PickDashboard },
+                                    importDashboard = { sheet = Sheet.ImportDashboard },
                                 ),
                             )
                             CONFIG -> ConfigEditor(layout) {
@@ -395,9 +470,21 @@ fun LauncherApp(
         }
     }
 
+    webPath?.let { path ->
+        // Zuerst angemeldet: „Zurück“ in der Webseite hat Vorrang vor dem Schließen.
+        BackHandler { webPath = null }
+        Column(Modifier.fillMaxSize().background(ha.card).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                MdiButton("close", tr("Schließen", "Close"), { webPath = null })
+                Text("Home Assistant", fontSize = 20.sp, color = ha.text, modifier = Modifier.padding(start = 12.dp))
+            }
+            HaWebPage(server, path, 0) { webPath = null; open(SETTINGS) }
+        }
+    }
+
     sheet?.let { shown ->
         // Blätter mit Suchfeld oder langer Liste öffnen gleich in voller Höhe.
-        val full = shown !is Sheet.CardMenu && shown !is Sheet.AddCard
+        val full = shown !is Sheet.CardMenu && shown !is Sheet.AddCard && shown !is Sheet.PickAction
         key(shown::class) {
             ModalBottomSheet(
                 onDismissRequest = { sheet = null },

@@ -155,7 +155,8 @@ class HaClient(context: Context, private val store: LayoutStore) {
                         Log.w("HaLauncher", "Verbindung zu Home Assistant fehlgeschlagen: ${e.javaClass.simpleName}")
                         error = tr("Home Assistant ist nicht erreichbar.", "Home Assistant cannot be reached.")
                     } finally {
-                        close()
+                        // Nach stop() ist schon aufgeräumt; später träfe es die neue Verbindung.
+                        if (isActive) close()
                     }
                 }
                 delay(pause)
@@ -266,7 +267,8 @@ class HaClient(context: Context, private val store: LayoutStore) {
             try {
                 request(
                     JSONObject().put("type", "call_service").put("domain", domain).put("service", service)
-                        .put("service_data", data).put("target", JSONObject().put("entity_id", entity)),
+                        .put("service_data", data)
+                        .apply { if (entity.isNotEmpty()) put("target", JSONObject().put("entity_id", entity)) },
                 )
             } catch (e: Exception) {
                 failed("Home Assistant: ${e.message ?: tr("keine Antwort", "no response")}")
@@ -281,6 +283,34 @@ class HaClient(context: Context, private val store: LayoutStore) {
             val state = EntityState(item.getString("entity_id"), item.optString("state"), item.optJSONObject("attributes") ?: JSONObject())
             HaChoice(state.id, state.name, state.icon())
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    }
+
+    /** Verlauf je Entität seit [hours] Stunden. */
+    suspend fun history(ids: List<String>, hours: Int): Map<String, List<HistoryPoint>> {
+        val start = java.time.Instant.now().minusSeconds(hours * 3600L).toString()
+        val result = request(
+            JSONObject().put("type", "history/history_during_period").put("start_time", start)
+                .put("entity_ids", JSONArray(ids)).put("minimal_response", true).put("no_attributes", true),
+        ).getJSONObject("result")
+        return ids.associateWith { parseHistory(result.optJSONArray(it)) }
+    }
+
+    /** Tagesvorhersage einer Wetter-Entität. */
+    suspend fun forecast(entity: String): List<Forecast> {
+        val result = request(
+            JSONObject().put("type", "call_service").put("domain", "weather").put("service", "get_forecasts")
+                .put("service_data", JSONObject().put("type", "daily"))
+                .put("target", JSONObject().put("entity_id", entity)).put("return_response", true),
+        ).getJSONObject("result")
+        return parseForecast(result.optJSONObject("response")?.optJSONObject(entity)?.optJSONArray("forecast"))
+    }
+
+    /** Die gespeicherte Konfiguration eines Dashboards, z. B. „/dashboard-mobil“. */
+    suspend fun dashboardConfig(path: String): JSONObject {
+        val name = path.removePrefix("/")
+        return request(
+            JSONObject().put("type", "lovelace/config").put("url_path", if (name == "lovelace") JSONObject.NULL else name),
+        ).getJSONObject("result")
     }
 
     suspend fun dashboards(): List<HaChoice> {

@@ -3,6 +3,7 @@ package de.halauncher
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup.LayoutParams
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -36,6 +37,14 @@ private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "geo")
 
 private fun sameOrigin(a: Uri, b: Uri) = a.scheme == b.scheme && a.encodedAuthority == b.encodedAuthority
 
+/**
+ * Ohne feste Größe rechnet die Seite mit einer Fensterhöhe von 0, und alles, was sich danach
+ * richtet (in HA die Dialoge mit Verlauf und Details), bleibt unsichtbar.
+ */
+private fun WebView.fillParent() {
+    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+}
+
 /** Die Anmeldeseite von Home Assistant; fängt den Rücksprung mit dem Code ab. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -63,6 +72,7 @@ fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
+                        fillParent()
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = object : WebViewClient() {
@@ -153,6 +163,7 @@ fun HaWebPage(ha: HaClient, path: String, reload: Int, onSetup: () -> Unit) {
         AndroidView(
             factory = {
                 WebView(it).apply {
+                    fillParent()
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     addJavascriptInterface(AuthBridge(this, url, ha, scope), "externalApp")

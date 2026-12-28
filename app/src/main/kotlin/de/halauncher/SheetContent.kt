@@ -10,6 +10,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import org.json.JSONObject
+import java.io.IOException
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,7 +108,14 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 is Card.Link -> card.name to card.style
                 is Card.Widget -> "Widget" to null
                 is Card.Latest -> tr("Neueste Benachrichtigungen", "Latest notifications") to null
-                is Card.Entity -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity) to null
+                is Card.Entity -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity.ifEmpty { "Button" }) to null
+                is Card.Heading -> card.text to null
+                is Card.History -> (card.title ?: tr("Verlauf", "History")) to null
+                is Card.Glance -> (card.title ?: tr("Übersicht", "Glance")) to null
+                is Card.Weather -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity) to null
+                is Card.Chips -> "Chips" to null
+                // data.card() liefert immer die Karte selbst.
+                is Card.Placed -> return
                 is Card.Entities -> (card.title ?: tr("Entitäten", "Entities")) to null
             }
             SheetMenu(title) {
@@ -136,10 +149,30 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                         env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
                     }
                 }
+                if (card is Card.Heading) {
+                    SheetAction("pencil", tr("Umbenennen", "Rename")) {
+                        close()
+                        env.ask(Dialog.Name(tr("Überschrift", "Heading"), card.text) { text ->
+                            if (text.isNotEmpty()) change { it.updateCard(card.copy(text = text)) }
+                        })
+                    }
+                }
                 if (card is Card.Entity) {
-                    SheetAction("information-outline", tr("Details", "Details")) { env.show(Sheet.Entity(card.entity)) }
-                    EntityKind.entries.filter { it != card.kind }.forEach { kind ->
-                        SheetAction("view-grid-outline", tr("Als ${kind.label} darstellen", "Show as ${kind.label}")) { close(); change { it.updateCard(card.copy(kind = kind)) } }
+                    if (card.entity.isNotEmpty()) SheetAction("information-outline", tr("Details", "Details")) { env.show(Sheet.Entity(card.entity)) }
+                    if (card.kind == EntityKind.BUTTON || card.tap?.kind == ActionKind.PERFORM) {
+                        SheetAction("gesture-tap-button", tr("Aktion ändern", "Change action")) {
+                            env.show(Sheet.PickActionEntity("", card.id))
+                        }
+                        card.tap?.takeIf { it.kind == ActionKind.PERFORM }?.let { tap ->
+                            SheetAction(
+                                if (tap.confirm) "checkbox-marked" else "checkbox-blank-outline",
+                                tr("Vor dem Ausführen nachfragen", "Ask before running"),
+                            ) { change { it.updateCard(card.copy(tap = tap.copy(confirm = !tap.confirm))) } }
+                        }
+                    }
+                    // Bedienelemente und Schwellen gehören zu ihrer Darstellung und fallen beim Wechsel weg.
+                    EntityKind.entries.filter { it != card.kind && card.entity.isNotEmpty() }.forEach { kind ->
+                        SheetAction("view-grid-outline", tr("Als ${kind.label} darstellen", "Show as ${kind.label}")) { close(); change { it.updateCard(card.copy(kind = kind, features = emptyList(), severity = null)) } }
                     }
                     SheetAction("pencil", tr("Umbenennen", "Rename")) {
                         close()
@@ -201,6 +234,14 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
         is Sheet.AddCard -> SheetMenu(tr("Karte hinzufügen", "Add card")) {
             SheetAction("apps", "App") { env.show(Sheet.PickApp(sheet.sectionId)) }
             SheetAction("home-assistant", tr("Home-Assistant-Entität", "Home Assistant entity")) { env.show(Sheet.PickEntity(sheet.sectionId)) }
+            SheetAction("gesture-tap-button", tr("Aktionsknopf", "Action button")) { env.show(Sheet.PickActionEntity(sheet.sectionId)) }
+            SheetAction("chart-line", tr("Verlauf", "History graph")) { env.show(Sheet.PickHistory(sheet.sectionId)) }
+            SheetAction("format-header-pound", tr("Überschrift", "Heading")) {
+                close()
+                env.ask(Dialog.Name(tr("Überschrift", "Heading"), "") { text ->
+                    if (text.isNotEmpty()) change { it.addCard(sheet.sectionId, Card.Heading(newId(), text)) }
+                })
+            }
             SheetAction("widgets-outline", tr("Android-Widget", "Android widget")) { env.show(Sheet.PickWidget(sheet.sectionId)) }
             SheetAction("bell-outline", tr("Neueste Benachrichtigungen", "Latest notifications")) {
                 close()
@@ -234,8 +275,42 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
 
         is Sheet.PickEntity -> HaPicker(tr("Entität suchen", "Search entities"), env.ha::entities) { choice ->
             close()
-            change { it.addCard(sheet.sectionId, Card.Entity(newId(), EntityKind.TILE, choice.id)) }
+            val card = if (choice.id.startsWith("weather.")) Card.Weather(newId(), choice.id)
+            else Card.Entity(newId(), EntityKind.TILE, choice.id)
+            change { it.addCard(sheet.sectionId, card) }
         }
+
+        is Sheet.PickActionEntity -> HaPicker(
+            tr("Was soll der Knopf steuern?", "What should the button control?"),
+            { env.ha.entities().filter { it.id.substringBefore('.') in ACTION_DOMAINS } },
+        ) { choice -> env.show(Sheet.PickAction(sheet.sectionId, sheet.cardId, choice.id, choice.title)) }
+
+        is Sheet.PickAction -> SheetMenu(sheet.title) {
+            actionChoices(sheet.entity.substringBefore('.')).forEach { choice ->
+                SheetAction(choice.icon ?: "gesture-tap-button", choice.label) {
+                    close()
+                    val tap = HaAction(ActionKind.PERFORM, service = choice.service, target = sheet.entity)
+                    val old = sheet.cardId?.let { data.card(it) as? Card.Entity }
+                    if (old == null) {
+                        change { it.addCard(sheet.sectionId, Card.Entity(newId(), EntityKind.BUTTON, sheet.entity, icon = choice.icon, tap = tap)) }
+                    } else {
+                        // Der eigene Name bleibt; die Rückfrage auch.
+                        change { it.updateCard(old.copy(entity = sheet.entity, icon = choice.icon, tap = tap.copy(confirm = old.tap?.confirm == true))) }
+                    }
+                }
+            }
+        }
+
+        is Sheet.PickHistory -> HaPicker(tr("Entität suchen", "Search entities"), env.ha::entities) { choice ->
+            close()
+            change { it.addCard(sheet.sectionId, Card.History(newId(), rows = listOf(EntityRow(choice.id)))) }
+        }
+
+        Sheet.ImportDashboard -> HaPicker(tr("Dashboard importieren", "Import dashboard"), env.ha::dashboards) { choice ->
+            env.show(Sheet.ImportView(choice.id, choice.title, choice.icon))
+        }
+
+        is Sheet.ImportView -> ImportViews(sheet, env)
 
         Sheet.PickDashboard -> HaPicker(tr("Dashboard suchen", "Search dashboards"), env.ha::dashboards) { choice ->
             close()
@@ -254,7 +329,7 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             data.pages.forEach { page ->
                 page.views.forEach { view ->
                     view.sections.forEach { section ->
-                        SheetAction(page.icon, "${page.title} › ${view.title} › ${section.title}") { close(); sheet.onPick(section.id) }
+                        SheetAction(page.icon, "${page.title} › ${view.title} › ${section.title.ifEmpty { tr("Abschnitt ${view.sections.indexOf(section) + 1}", "Section ${view.sections.indexOf(section) + 1}") }}") { close(); sheet.onPick(section.id) }
                     }
                 }
             }
@@ -338,5 +413,59 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 }
             }
         }
+    }
+}
+
+/** Wählt eine Ansicht oder alle und legt daraus eine neue Seite mit nativen Karten an. */
+@Composable
+private fun ImportViews(sheet: Sheet.ImportView, env: SheetEnvironment) {
+    var config by remember(sheet.path) { mutableStateOf<JSONObject?>(null) }
+    var error by remember(sheet.path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(sheet.path) {
+        try {
+            config = env.ha.dashboardConfig(sheet.path)
+        } catch (e: IOException) {
+            error = tr(
+                "Home Assistant liefert keine Konfiguration (${e.message}). Automatisch erzeugte Dashboards lassen sich nicht importieren.",
+                "Home Assistant returns no configuration (${e.message}). Auto-generated dashboards cannot be imported.",
+            )
+        } catch (e: IllegalStateException) {
+            error = tr("Keine Verbindung zu Home Assistant.", "No connection to Home Assistant.")
+        }
+    }
+    val dashboard = sheet.path.removePrefix("/")
+
+    fun import(only: Int?) {
+        val source = config ?: return
+        val importer = HaImport(dashboard)
+        val views = importer.views(source, only).filter { it.sections.isNotEmpty() }
+        env.show(null)
+        if (views.isEmpty()) {
+            env.hint(tr("Darin ist nichts, was sich darstellen lässt.", "There is nothing in it that can be shown."))
+            return
+        }
+        val title = if (only == null) sheet.title else views.single().title
+        val page = Page(newId(), title, sheet.icon, views)
+        env.store.update { it.copy(pages = it.pages + page) }
+        env.open(page.id)
+        if (importer.skipped.isNotEmpty()) {
+            val list = importer.skipped.entries.joinToString("\n") { "${it.value} × ${it.key}" }
+            env.ask(Dialog.Confirm(tr("Nicht übernommen", "Not imported"), list, "OK") {})
+        }
+    }
+
+    SheetMenu(sheet.title) {
+        val source = config
+        if (source == null) {
+            Text(error ?: tr("Wird geladen …", "Loading …"), Modifier.padding(24.dp), color = LocalHaColors.current.secondaryText)
+            return@SheetMenu
+        }
+        val titles = HaImport(dashboard).viewTitles(source)
+        if (titles.isEmpty()) {
+            Text(tr("Dieses Dashboard hat keine eigenen Ansichten.", "This dashboard has no views of its own."), Modifier.padding(24.dp), color = LocalHaColors.current.secondaryText)
+            return@SheetMenu
+        }
+        if (titles.size > 1) SheetAction("view-dashboard", tr("Alle ${titles.size} Ansichten", "All ${titles.size} views")) { import(null) }
+        titles.forEachIndexed { index, title -> SheetAction("view-dashboard-outline", title) { import(index) } }
     }
 }

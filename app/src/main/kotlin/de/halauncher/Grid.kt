@@ -8,6 +8,9 @@ import androidx.compose.ui.unit.dp
 
 private const val COLUMNS = 12
 
+/** Die Karte wird so hoch, wie ihr Inhalt braucht; nur für Karten über die ganze Breite. */
+const val CONTENT_HEIGHT = -1
+
 /** [heightDp] ersetzt die aus den Zeilen berechnete Höhe. */
 data class Span(val columns: Int, val rows: Int, val heightDp: Int? = null)
 
@@ -21,24 +24,39 @@ fun SectionGrid(spans: List<Span>, rowHeightDp: Int, modifier: Modifier = Modifi
         fun x(column: Int) = (column * (cell + gap)).toInt()
 
         // Karten der Reihe nach setzen; eine neue Zeile beginnt, wenn die Breite nicht reicht.
-        var column = 0
-        var top = 0
-        var lineHeight = 0
-        val placed = measurables.mapIndexed { i, measurable ->
-            val span = spans[i]
+        // Alle Karten einer Zeile werden so hoch wie die höchste.
+        val lines = ArrayList<MutableList<Pair<Int, Int>>>()
+        var column = COLUMNS
+        spans.forEachIndexed { i, span ->
             if (column + span.columns > COLUMNS) {
+                lines += mutableListOf<Pair<Int, Int>>()
                 column = 0
-                top += lineHeight + gap
-                lineHeight = 0
             }
-            val width = x(column + span.columns) - gap - x(column)
-            val height = span.heightDp?.dp?.roundToPx() ?: (span.rows * rowHeight + (span.rows - 1) * gap)
-            val result = Triple(measurable.measure(Constraints.fixed(width, height)), x(column), top)
+            lines.last() += i to column
             column += span.columns
-            lineHeight = maxOf(lineHeight, height)
-            result
         }
-        val height = top + lineHeight
+        fun heightOf(span: Span) = span.heightDp?.dp?.roundToPx() ?: (span.rows * rowHeight + (span.rows - 1) * gap)
+
+        var top = 0
+        val placed = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>()
+        lines.forEachIndexed { number, line ->
+            if (number > 0) top += gap
+            val own = line.singleOrNull()?.first?.takeIf { spans[it].heightDp == CONTENT_HEIGHT }
+            if (own != null) {
+                val width = x(spans[own].columns) - gap
+                val placeable = measurables[own].measure(Constraints(minWidth = width, maxWidth = width))
+                placed += Triple(placeable, x(0), top)
+                top += placeable.height
+                return@forEachIndexed
+            }
+            val lineHeight = line.maxOf { heightOf(spans[it.first]) }
+            line.forEach { (i, start) ->
+                val width = x(start + spans[i].columns) - gap - x(start)
+                placed += Triple(measurables[i].measure(Constraints.fixed(width, lineHeight)), x(start), top)
+            }
+            top += lineHeight
+        }
+        val height = top
         layout(constraints.maxWidth, height) {
             placed.forEach { (placeable, px, py) -> placeable.placeRelative(px, py) }
         }

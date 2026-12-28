@@ -98,11 +98,63 @@ pages:
                   - binary_sensor.fenster_kueche
                   - entity: cover.rollo_kueche
                     name: Rollo
+              - type: heading
+                heading: Klima
+              - type: entity           # ein Wert in groß
+                entity: sensor.wohnzimmer_temperatur
+              - type: history-graph
+                title: Temperaturen
+                hours_to_show: 48      # 1 bis 168
+                entities:
+                  - sensor.wohnzimmer_temperatur
+                  - entity: sensor.aussen_temperatur
+                    name: Draußen
+              - type: glance
+                columns: 4
+                entities: [light.decke, light.stehlampe]
+              - type: weather-forecast
+                entity: weather.zuhause
+              - type: tile             # Kachel mit Bedienelement
+                entity: light.decke
+                features: [light-brightness]
+                grid_options: { columns: 12 }      # Breite im Raster aus 12 Spalten
+                visibility:                        # nur zeigen, wenn …
+                  - { condition: state, entity: binary_sensor.anwesend, state: "on" }
+              - type: button           # Button nur mit Aktion, ohne Entität
+                name: ARD
+                tap_action:
+                  action: perform-action
+                  perform_action: media_player.play_media
+                  target: { entity_id: media_player.fernseher }
+                  data: { media_content_type: channel, media_content_id: "1" }
+              - type: chips
+                chips:
+                  - entity: sensor.aussen_temperatur
+                  - icon: mdi:television
+                    tap_action: { action: navigate, navigation_path: /dashboard-mobil/tv }
   - id: mobil                        # ganze Seite aus Home Assistant, auch mit Custom Cards
     title: Mobil
     icon: mdi:cellphone
     path: /dashboard-mobil
 ```
+
+**Bedienelemente einer Kachel** (`features`): `light-brightness`, `cover-open-close`,
+`cover-position`, `fan-speed`, `media-player-playback`, `media-player-volume-slider`,
+`target-temperature`. Die Messanzeige kennt zusätzlich `severity: { green: 0, yellow: 45, red: 85 }`.
+
+**Aktionen** (`tap_action`): `more-info`, `toggle`, `perform-action`, `navigate`, `url`, `none`,
+auf Wunsch mit `confirmation: true`. Ein Chip zeigt mit `content_info` den Zustand (`state`, Vorgabe), den Namen
+(`name`), beides (`name-state`) oder nur das Symbol (`none`). `navigate` führt zu einer Ansicht mit passendem `path`,
+sonst öffnet sich die Seite in der HA-Oberfläche. Aktionen an Schlössern, Alarmanlagen und Toren
+fragen immer nach.
+
+### HA-Dashboard umwandeln
+
+Einstellungen → Home Assistant → „HA-Dashboard in native Karten umwandeln“: Dashboard und Ansicht
+(oder alle) wählen, daraus entsteht eine neue Seite. Die gängigen Mushroom-Karten werden auf
+native Karten abgebildet. Was sich nicht darstellen lässt, etwa Kamerabilder, Vorlagen oder
+andere Custom Cards, listet die App nach dem Import auf. Der Import ist eine Kopie: Spätere
+Änderungen am Dashboard kommen nicht von selbst an.
 
 Sind beide Adressen eingetragen, wird zuerst `https` versucht; `http` ist der Ausweichweg.
 

@@ -122,13 +122,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        launcher.started++
         widgets.host.startListening()
         launcher.ha.start()
     }
 
     override fun onStop() {
-        launcher.ha.stop()
-        widgets.host.stopListening()
+        // Als Startbildschirm und als gewöhnliche App kann es zwei Instanzen geben. Verbindung und
+        // Widgets gehören beiden und enden erst, wenn keine mehr sichtbar ist.
+        if (--launcher.started == 0) {
+            launcher.ha.stop()
+            widgets.host.stopListening()
+        }
         super.onStop()
     }
 
