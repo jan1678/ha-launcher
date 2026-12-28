@@ -156,7 +156,8 @@ native Karten abgebildet. Was sich nicht darstellen lässt, etwa Kamerabilder, V
 andere Custom Cards, listet die App nach dem Import auf. Der Import ist eine Kopie: Spätere
 Änderungen am Dashboard kommen nicht von selbst an.
 
-Sind beide Adressen eingetragen, wird zuerst `https` versucht; `http` ist der Ausweichweg.
+Sind beide Adressen eingetragen, läuft die Anmeldung nur über `https`. Verbunden wird zuerst über
+`https`; `http` ist der Ausweichweg.
 
 Angemeldet wird in der App unter Einstellungen → Home Assistant. In der Datei stehen nur die
 Adressen; das Token bleibt verschlüsselt auf dem Gerät. Ändert sich eine Adresse in der Datei,

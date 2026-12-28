@@ -239,7 +239,7 @@ fun LauncherApp(
                     when (action.kind) {
                         ActionKind.MORE_INFO -> target?.let { sheet = Sheet.Entity(it) }
                         ActionKind.TOGGLE -> target?.let { id ->
-                            val toggle = server.states[id]?.toggle()
+                            val toggle = tapToggle(server.states[id], server.states::get)
                             // Schlösser und Tore schalten nie von selbst; dann öffnet sich der Dialog.
                             if (toggle != null) server.call(toggle.first, toggle.second, id, failed = ::hint) else sheet = Sheet.Entity(id)
                         }
@@ -252,13 +252,13 @@ fun LauncherApp(
                         ActionKind.NONE -> Unit
                     }
                 }
-                val sensitive = action.kind == ActionKind.PERFORM && action.target?.let { id ->
-                    val domain = id.substringBefore('.')
-                    domain == "lock" || domain == "alarm_control_panel" ||
-                        domain == "cover" && server.states[id]?.deviceClass in listOf("garage", "gate", "door")
-                } == true
+                val targets = actionTargets(action)
+                val sensitive = action.kind == ActionKind.PERFORM && action.service != null &&
+                    needsConfirmation(action.service, targets, server.states::get)
                 if (action.confirm || sensitive) {
-                    val what = listOfNotNull(action.service, target?.let { server.states[it]?.name ?: it }).joinToString(" · ")
+                    // Bei Diensten steht im Dialog, was wirklich angesprochen wird, nicht die Entität der Karte.
+                    val named = if (action.kind == ActionKind.PERFORM) targets.entities + targets.indirect else listOfNotNull(target)
+                    val what = (listOfNotNull(action.service) + named.map { server.states[it]?.name ?: it }).joinToString(" · ")
                     dialog = Dialog.Confirm(tr("Wirklich ausführen?", "Really run this?"), what, tr("Ausführen", "Run")) { run() }
                 } else {
                     run()
@@ -398,7 +398,7 @@ fun LauncherApp(
                                             is Card.Latest -> open(NOTES)
                                             is Card.Entity -> {
                                                 val tap = card.tap
-                                                val toggle = server.states[card.entity]?.toggle()
+                                                val toggle = tapToggle(server.states[card.entity], server.states::get)
                                                 if (tap != null) runAction(tap, card.entity)
                                                 else if (card.kind == EntityKind.BUTTON && toggle != null) {
                                                     server.call(toggle.first, toggle.second, card.entity, failed = ::hint)

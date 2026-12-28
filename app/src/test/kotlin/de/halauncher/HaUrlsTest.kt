@@ -14,6 +14,12 @@ class HaUrlsTest {
     }
 
     @Test
+    fun `angemeldet wird nur ueber https, wenn es das gibt`() {
+        assertEquals(listOf(remote), loginUrls(listOf(home, remote)))
+        assertEquals(listOf(home), loginUrls(listOf(home)))
+    }
+
+    @Test
     fun `das Refresh-Token geht nicht ueber http, wenn es https gibt`() {
         assertEquals(remote, refreshBase(home, setOf(home, remote)))
         assertEquals(remote, refreshBase(remote, setOf(home, remote)))

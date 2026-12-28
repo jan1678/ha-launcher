@@ -240,14 +240,17 @@ data class LayoutData(
 
     private fun entitiesOf(card: Card): List<String> = when (card) {
         is Card.Placed -> card.visibility.map { it.entity } + entitiesOf(card.inner)
-        is Card.Entity -> listOfNotNull(card.entity.ifEmpty { null })
+        is Card.Entity -> listOfNotNull(card.entity.ifEmpty { null }) + targetsOf(card.tap)
         is Card.Entities -> card.rows.map { it.entity }
         is Card.History -> card.rows.map { it.entity }
         is Card.Glance -> card.rows.map { it.entity }
         is Card.Weather -> listOf(card.entity)
-        is Card.Chips -> card.chips.flatMap { chip -> listOfNotNull(chip.entity) + chip.visibility.map { it.entity } }
+        is Card.Chips -> card.chips.flatMap { chip -> listOfNotNull(chip.entity) + chip.visibility.map { it.entity } + targetsOf(chip.tap) }
         else -> emptyList()
     }
+    private fun targetsOf(action: HaAction?): List<String> =
+        action?.let { actionTargets(it).entities.filter { id -> '.' in id } }.orEmpty()
+
     val widgetCardIds get() = cards.map { it.content }.filterIsInstance<Card.Widget>().map { it.id }.toSet()
     val startPage get() = pages.firstOrNull { it.id == settings.startPage } ?: pages.first()
 

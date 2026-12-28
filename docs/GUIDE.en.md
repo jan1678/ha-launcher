@@ -83,7 +83,7 @@ Apps appear as an **icon** or a **tile**; switch in the card menu.
 
 ### Sign in
 
-Settings → Home Assistant: enter the address in your home network (`http://…:8123`), the address for on the go (`https://…`) or both, then sign in. Please read the [notes on `http://`](../README.en.md#important-for-http-addresses).
+Settings → Home Assistant: enter the address in your home network (`http://…:8123`), the address for on the go (`https://…`) or both, then sign in. If there is an `https://` address, signing in uses only that one. Please read the [notes on `http://`](../README.en.md#important-for-http-addresses).
 
 ### Adding cards
 
@@ -102,7 +102,7 @@ Cards with several entities, chips, more tile controls and visibility conditions
 
 ### Safety
 
-A plain tap never operates locks, garage doors, gates or door openers. Action buttons for them always ask first, as do those for alarm panels.
+A plain tap never operates locks, garage doors, gates or door openers. Action buttons for them always ask first, as do those for alarm panels. This also applies when the target is given in `data` or cannot be determined (such as a whole area). The launcher cannot tell what a script, scene or automation does inside Home Assistant; turn on “Ask before running” for those where needed.
 
 ## Action buttons
 

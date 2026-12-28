@@ -217,7 +217,7 @@ class HaClient(context: Context, private val store: LayoutStore) {
         connected()
         coroutineScope {
             val watcher = launch {
-                snapshotFlow { store.data.entityIds }.distinctUntilChanged().collect(::subscribe)
+                snapshotFlow { withGroupMembers(store.data.entityIds, states::get) }.distinctUntilChanged().collect(::subscribe)
             }
             try {
                 // Große Antworten (alle Entitäten) nicht im UI-Thread zerlegen; die Reihenfolge bleibt.

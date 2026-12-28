@@ -90,9 +90,9 @@ The Home Assistant sign-in token is stored encrypted (Android Keystore) on the d
 
 ### Important for `http://` addresses
 
-A local address using `http://` is **unencrypted**. Signing in through it also sends your password unencrypted.
+A local address using `http://` is **unencrypted**. If it is the only address, signing in also sends your password and token unencrypted.
 
-If an `https://` address is configured as well, the launcher connects through that one first and renews the sign-in token only there. The `http://` address is then the fallback; at most a short-lived access token (about 30 minutes) goes over it. Without internet access the local connection therefore only lasts while that token is valid.
+If an `https://` address is configured as well, signing in happens through that one only; the launcher also connects through it first and renews the sign-in token only there. The `http://` address is then the fallback; at most a short-lived access token (about 30 minutes) goes over it. Without internet access the local connection therefore only lasts while that token is valid.
 
 With only an `http://` address, the long-lived token goes over it too. On a foreign Wi-Fi, a device answering on the same address can then capture it.
 

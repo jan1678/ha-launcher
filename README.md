@@ -90,9 +90,9 @@ Das Anmelde-Token von Home Assistant liegt verschlüsselt (Android-Keystore) auf
 
 ### Wichtig bei `http://`-Adressen
 
-Eine Adresse im Heimnetz mit `http://` ist **unverschlüsselt**. Beim Anmelden über diese Adresse geht auch das Passwort unverschlüsselt durchs Netz.
+Eine Adresse im Heimnetz mit `http://` ist **unverschlüsselt**. Ist nur eine solche Adresse eingetragen, gehen beim Anmelden auch Passwort und Token unverschlüsselt durchs Netz.
 
-Ist zusätzlich eine `https://`-Adresse eingetragen, verbindet sich der Launcher zuerst darüber und erneuert das Anmelde-Token nur dort. Die `http://`-Adresse ist dann der Ausweichweg; über sie geht höchstens ein kurzlebiges Zugriffstoken (etwa 30 Minuten). Ohne Internet hält die Verbindung im Heimnetz deshalb nur, solange dieses Token gilt.
+Ist zusätzlich eine `https://`-Adresse eingetragen, läuft die Anmeldung ausschließlich darüber; der Launcher verbindet sich zuerst darüber und erneuert das Anmelde-Token nur dort. Die `http://`-Adresse ist dann der Ausweichweg; über sie geht höchstens ein kurzlebiges Zugriffstoken (etwa 30 Minuten). Ohne Internet hält die Verbindung im Heimnetz deshalb nur, solange dieses Token gilt.
 
 Nur mit einer `http://`-Adresse geht auch das langlebige Token darüber. In einem fremden WLAN kann es dann ein Gerät abgreifen, das unter derselben Adresse antwortet.
 

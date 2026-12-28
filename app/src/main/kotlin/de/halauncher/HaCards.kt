@@ -80,8 +80,6 @@ private fun hyphenated() = LocalTextStyle.current.copy(hyphens = Hyphens.Auto, l
 /** Darunter steht in einer Kachel alles untereinander. */
 private val NarrowTile = 150.dp
 
-private val SensitiveCovers = listOf("garage", "gate", "door")
-
 /** Bedienelement in einer Kachel, wie die „features“ in HA. */
 @Composable
 private fun TileFeature(feature: String, ha: HaClient, state: EntityState?, failed: (String) -> Unit) {
@@ -105,12 +103,12 @@ private fun TileFeature(feature: String, ha: HaClient, state: EntityState?, fail
             call("turn_on", JSONObject().put("brightness_pct", it.toInt()))
         }
         // Tore und Türen bewegen sich nur über den Detaildialog.
-        "cover-open-close" -> if (state.deviceClass !in SensitiveCovers) buttons(
+        "cover-open-close" -> if (!isSensitive(state.id, ha.states::get)) buttons(
             Triple("arrow-up", tr("Öffnen", "Open")) { call("open_cover") },
             Triple("stop", tr("Anhalten", "Stop")) { call("stop_cover") },
             Triple("arrow-down", tr("Schließen", "Close")) { call("close_cover") },
         )
-        "cover-position" -> if (state.deviceClass !in SensitiveCovers) slider(attributes.optInt("current_position").toFloat(), 0f..100f) {
+        "cover-position" -> if (!isSensitive(state.id, ha.states::get)) slider(attributes.optInt("current_position").toFloat(), 0f..100f) {
             call("set_cover_position", JSONObject().put("position", it.toInt()))
         }
         "fan-speed" -> slider(attributes.optInt("percentage").toFloat(), 0f..100f) {
@@ -153,7 +151,8 @@ private fun StateIcon(shown: Shown, size: Dp, onToggle: (() -> Unit)?) {
 }
 
 private fun toggleAction(ha: HaClient, state: EntityState?, failed: (String) -> Unit): (() -> Unit)? {
-    val (domain, service) = state?.toggle() ?: return null
+    if (state == null) return null
+    val (domain, service) = tapToggle(state, ha.states::get) ?: return null
     return { ha.call(domain, service, state.id, failed = failed) }
 }
 

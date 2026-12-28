@@ -54,7 +54,8 @@ fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
     var index by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val state = remember { UUID.randomUUID().toString() }
-    val base = urls.getOrNull(index)
+    val offered = loginUrls(urls)
+    val base = offered.getOrNull(index)
 
     Column(Modifier.fillMaxSize().imePadding()) {
         if (base == null) {
@@ -62,9 +63,9 @@ fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
             return@Column
         }
         error?.let { Text(it, Modifier.padding(16.dp), color = colors.accent) }
-        if (urls.size > 1) {
+        if (offered.size > 1) {
             OutlineButton("swap-horizontal", tr("Andere Adresse versuchen (aktuell $base)", "Try another address (current: $base)")) {
-                index = (index + 1) % urls.size
+                index = (index + 1) % offered.size
                 error = null
             }
         }

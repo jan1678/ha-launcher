@@ -83,7 +83,7 @@ Apps erscheinen als **Icon** oder als **Kachel**; umschalten im Kartenmenü.
 
 ### Anmelden
 
-Einstellungen → Home Assistant: die Adresse im Heimnetz (`http://…:8123`), die Adresse von unterwegs (`https://…`) oder beide eintragen und anmelden. Bitte die [Hinweise zu `http://`](../README.md#wichtig-bei-http-adressen) lesen.
+Einstellungen → Home Assistant: die Adresse im Heimnetz (`http://…:8123`), die Adresse von unterwegs (`https://…`) oder beide eintragen und anmelden. Ist eine `https://`-Adresse dabei, läuft die Anmeldung nur darüber. Bitte die [Hinweise zu `http://`](../README.md#wichtig-bei-http-adressen) lesen.
 
 ### Karten anlegen
 
@@ -102,7 +102,7 @@ Sammelkarten mit mehreren Entitäten, Chips, weitere Bedienelemente in Kacheln u
 
 ### Zur Sicherheit
 
-Schlösser, Garagen- und Hoftore sowie Türantriebe schaltet ein bloßes Antippen nie. Aktionsknöpfe dafür fragen immer nach, ebenso solche für Alarmanlagen.
+Schlösser, Garagen- und Hoftore sowie Türantriebe schaltet ein bloßes Antippen nie. Aktionsknöpfe dafür fragen immer nach, ebenso solche für Alarmanlagen. Das gilt auch, wenn das Ziel in `data` steht oder sich nicht eindeutig bestimmen lässt (etwa ein ganzer Bereich). Was ein Skript, eine Szene oder eine Automation in Home Assistant auslöst, kann der Launcher nicht erkennen; schalte dafür bei Bedarf „Vor dem Ausführen nachfragen“ ein.
 
 ## Aktionsknöpfe
 
