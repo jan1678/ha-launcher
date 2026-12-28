@@ -4,12 +4,17 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Process
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.os.Build
+import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.LauncherUserInfo
 import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -60,6 +65,15 @@ class AppRepository(private val context: Context) {
     var loaded by mutableStateOf(false)
         private set
 
+    /**
+     * Der private Bereich, falls es ihn gibt und sein Zugang gezeigt werden soll. Seine Apps stehen
+     * bewusst nicht in [apps]: So landen sie weder in der Suche noch in der Konfiguration.
+     */
+    class PrivateSpace(val user: UserHandle, val locked: Boolean, val apps: List<AppEntry>)
+
+    var privateSpace by mutableStateOf<PrivateSpace?>(null)
+        private set
+
     init {
         launcherApps.registerCallback(
             object : LauncherApps.Callback() {
@@ -71,8 +85,47 @@ class AppRepository(private val context: Context) {
             },
             Handler(Looper.getMainLooper()),
         )
+        val profileChanges = IntentFilter().apply {
+            addAction(Intent.ACTION_PROFILE_ADDED)
+            addAction(Intent.ACTION_PROFILE_REMOVED)
+            addAction(Intent.ACTION_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_PROFILE_UNAVAILABLE)
+            addAction(Intent.ACTION_PROFILE_ACCESSIBLE)
+            addAction(Intent.ACTION_PROFILE_INACCESSIBLE)
+        }
+        context.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = reload()
+            },
+            profileChanges,
+            Context.RECEIVER_NOT_EXPORTED,
+        )
         reload()
     }
+
+    fun isPrivate(user: UserHandle): Boolean = runCatching {
+        launcherApps.getLauncherUserInfo(user)?.userType == UserManager.USER_TYPE_PROFILE_PRIVATE
+    }.getOrDefault(false)
+
+    /** Sperrt oder entsperrt den privaten Bereich; beim Entsperren fragt Android selbst nach. */
+    fun setPrivateLocked(space: PrivateSpace, locked: Boolean) = safely {
+        userManager.requestQuietModeEnabled(locked, space.user)
+    }
+
+    fun privateSpaceSettings(): IntentSender? =
+        if (Build.VERSION.SDK_INT >= 36) runCatching { launcherApps.privateSpaceSettingsIntent }.getOrNull() else null
+
+    fun openPrivateSpaceSettings(intent: IntentSender) = safely { context.startIntentSender(intent, null, 0, 0, 0) }
+
+    private fun activities(user: UserHandle): List<AppEntry> {
+        val serial = userManager.getSerialNumberForUser(user)
+        val activities = launcherApps.getActivityList(null, user)
+            .filter { it.componentName.packageName != context.packageName }
+        val perPackage = activities.groupingBy { it.componentName.packageName }.eachCount()
+        return activities.map { entry(it, serial, perPackage[it.componentName.packageName] == 1) }
+    }
+
+    private fun List<AppEntry>.byLabel() = sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
 
     /** Kürzt eine ältere Angabe „paket/.Activity“ auf den Paketnamen, wenn er eindeutig ist. */
     fun currentRef(ref: String): String {
@@ -94,16 +147,22 @@ class AppRepository(private val context: Context) {
     fun reload() {
         loading?.cancel()
         loading = scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                launcherApps.profiles.flatMap { user ->
-                    val serial = userManager.getSerialNumberForUser(user)
-                    val activities = launcherApps.getActivityList(null, user)
-                        .filter { it.componentName.packageName != context.packageName }
-                    val perPackage = activities.groupingBy { it.componentName.packageName }.eachCount()
-                    activities.map { ensureActive(); entry(it, serial, perPackage[it.componentName.packageName] == 1) }
-                }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            val (result, space) = withContext(Dispatchers.Default) {
+                val (hidden, normal) = launcherApps.profiles.partition(::isPrivate)
+                val space = hidden.firstOrNull()?.let { user ->
+                    ensureActive()
+                    val locked = userManager.isQuietModeEnabled(user)
+                    // Man kann Android anweisen, den Zugang zum gesperrten Bereich zu verstecken.
+                    val secret = Build.VERSION.SDK_INT >= 36 && locked && runCatching {
+                        launcherApps.getLauncherUserInfo(user)?.userConfig
+                            ?.getBoolean(LauncherUserInfo.PRIVATE_SPACE_ENTRYPOINT_HIDDEN) == true
+                    }.getOrDefault(false)
+                    if (secret) null else PrivateSpace(user, locked, if (locked) emptyList() else activities(user).byLabel())
+                }
+                normal.flatMap { ensureActive(); activities(it) }.byLabel() to space
             }
             apps = result
+            privateSpace = space
             loaded = true
         }
     }
@@ -238,7 +297,7 @@ class AppRepository(private val context: Context) {
             action()
         } catch (e: Exception) {
             Log.w("HaLauncher", "Aktion fehlgeschlagen", e)
-            Toast.makeText(context, "Das ließ sich nicht öffnen", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Das ließ sich nicht öffnen", "That could not be opened"), Toast.LENGTH_SHORT).show()
         }
     }
 }

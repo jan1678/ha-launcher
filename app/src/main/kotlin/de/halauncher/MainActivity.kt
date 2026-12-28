@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
         try {
             widgets.host.startAppWidgetConfigureActivityForResult(this, pendingWidget, 0, REQUEST_CONFIGURE, null)
         } catch (e: Exception) {
-            Toast.makeText(this, "Das Widget lässt sich nicht einrichten", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Das Widget lässt sich nicht einrichten", "The widget cannot be set up"), Toast.LENGTH_SHORT).show()
             discardWidget()
         }
     }
@@ -216,7 +216,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateRole() {
-        isDefaultHome = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+        val held = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+        // Erst als Startbildschirm darf die App den privaten Bereich und Verknüpfungen sehen.
+        if (held != isDefaultHome) launcher.apps.reload()
+        isDefaultHome = held
     }
 
     private fun requestHomeRole() {

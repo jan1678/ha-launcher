@@ -61,7 +61,6 @@ class HaClient(context: Context, private val store: LayoutStore) {
     private val pending = HashMap<Int, CompletableDeferred<JSONObject>>()
     private var subscription = 0
     private var accessToken: String? = null
-    private var accessUrl = ""
     private var accessUntil = 0L
 
     // ---- Anmeldung ----
@@ -77,9 +76,9 @@ class HaClient(context: Context, private val store: LayoutStore) {
     /** Tauscht den Code der Anmeldeseite gegen Token. [urls] dürfen sie danach verwenden. */
     suspend fun signIn(base: String, code: String, urls: List<String>) {
         val answer = token(base, "grant_type" to "authorization_code", "code" to code)
-            ?: throw IOException("Anmeldung abgelehnt")
+            ?: throw IOException(tr("Anmeldung abgelehnt", "Sign-in rejected"))
         auth.save(answer.getString("refresh_token"), urls)
-        remember(base, answer)
+        remember(answer)
         signedIn = true
         trustedUrls = auth.trustedUrls
         error = null
@@ -88,7 +87,7 @@ class HaClient(context: Context, private val store: LayoutStore) {
 
     fun signOut() {
         val refresh = auth.refreshToken()
-        val base = activeUrl ?: trustedUrls.firstOrNull()
+        val base = (activeUrl ?: trustedUrls.firstOrNull())?.let { refreshBase(it, trustedUrls) }
         stop()
         auth.clear()
         accessToken = null
@@ -115,24 +114,24 @@ class HaClient(context: Context, private val store: LayoutStore) {
         }
     }
 
-    private fun remember(base: String, answer: JSONObject) {
+    private fun remember(answer: JSONObject) {
         accessToken = answer.getString("access_token")
-        accessUrl = base
         accessUntil = System.currentTimeMillis() + (answer.optLong("expires_in", 1800) - 60) * 1000
     }
 
     /** Ein gültiges Zugriffstoken für [base] und seine Restlaufzeit in Sekunden. */
     suspend fun accessToken(base: String): Pair<String, Long>? {
         if (base !in trustedUrls) return null
-        if (accessToken == null || accessUrl != base || System.currentTimeMillis() >= accessUntil) {
+        // Beide Adressen gehören zur selben Instanz, das Zugriffstoken gilt also für beide.
+        if (accessToken == null || System.currentTimeMillis() >= accessUntil) {
             val refresh = auth.refreshToken() ?: return null
-            val answer = token(base, "grant_type" to "refresh_token", "refresh_token" to refresh)
+            val answer = token(refreshBase(base, trustedUrls), "grant_type" to "refresh_token", "refresh_token" to refresh)
             if (answer == null) {
                 signOut()
-                error = "Die Anmeldung ist abgelaufen."
+                error = tr("Die Anmeldung ist abgelaufen.", "Your sign-in has expired.")
                 return null
             }
-            remember(base, answer)
+            remember(answer)
         }
         return accessToken!! to (accessUntil - System.currentTimeMillis()) / 1000
     }
@@ -144,17 +143,17 @@ class HaClient(context: Context, private val store: LayoutStore) {
         connection = scope.launch {
             var pause = 2_000L
             while (isActive) {
-                val urls = store.data.homeAssistant.urls.filter { it in trustedUrls }
-                if (urls.isEmpty()) error = "Neue Adresse in der Konfiguration: bitte erneut anmelden."
+                val urls = connectOrder(store.data.homeAssistant.urls.filter { it in trustedUrls })
+                if (urls.isEmpty()) error = tr("Neue Adresse in der Konfiguration: bitte erneut anmelden.", "New address in the configuration: please sign in again.")
                 for (url in urls) {
                     try {
                         session(url) { pause = 2_000L }
                     } catch (e: CancellationException) {
                         if (!isActive) throw e
-                        error = "Home Assistant antwortet nicht."
+                        error = tr("Home Assistant antwortet nicht.", "Home Assistant is not responding.")
                     } catch (e: Exception) {
                         Log.w("HaLauncher", "Verbindung zu Home Assistant fehlgeschlagen: ${e.javaClass.simpleName}")
-                        error = "Home Assistant ist nicht erreichbar."
+                        error = tr("Home Assistant ist nicht erreichbar.", "Home Assistant cannot be reached.")
                     } finally {
                         close()
                     }
@@ -195,7 +194,7 @@ class HaClient(context: Context, private val store: LayoutStore) {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                messages.close(IOException("Verbindung beendet"))
+                messages.close(IOException(tr("Verbindung beendet", "Connection closed")))
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -252,17 +251,17 @@ class HaClient(context: Context, private val store: LayoutStore) {
     }
 
     private suspend fun request(message: JSONObject): JSONObject {
-        check(activeUrl != null) { "Nicht verbunden" }
+        check(activeUrl != null) { tr("Nicht verbunden", "Not connected") }
         val answer = CompletableDeferred<JSONObject>()
         pending[send(message)] = answer
         val result = withTimeout(15_000) { answer.await() }
-        if (!result.optBoolean("success")) throw IOException(result.optJSONObject("error")?.optString("message") ?: "Fehler")
+        if (!result.optBoolean("success")) throw IOException(result.optJSONObject("error")?.optString("message") ?: tr("Fehler", "Error"))
         return result
     }
 
     /** Ruft einen Dienst auf; [failed] bekommt eine Meldung, wenn das nicht klappt. */
     fun call(domain: String, service: String, entity: String, data: JSONObject = JSONObject(), failed: (String) -> Unit) {
-        if (activeUrl == null) return failed("Keine Verbindung zu Home Assistant")
+        if (activeUrl == null) return failed(tr("Keine Verbindung zu Home Assistant", "No connection to Home Assistant"))
         scope.launch {
             try {
                 request(
@@ -270,7 +269,7 @@ class HaClient(context: Context, private val store: LayoutStore) {
                         .put("service_data", data).put("target", JSONObject().put("entity_id", entity)),
                 )
             } catch (e: Exception) {
-                failed("Home Assistant: ${e.message ?: "keine Antwort"}")
+                failed("Home Assistant: ${e.message ?: tr("keine Antwort", "no response")}")
             }
         }
     }
@@ -293,7 +292,7 @@ class HaClient(context: Context, private val store: LayoutStore) {
                 item.optString("icon").removePrefix("mdi:").ifEmpty { "view-dashboard" },
             )
         }
-        return listOf(HaChoice("/lovelace", "Übersicht", "view-dashboard")) + listed.filter { it.id != "/lovelace" }
+        return listOf(HaChoice("/lovelace", tr("Übersicht", "Overview"), "view-dashboard")) + listed.filter { it.id != "/lovelace" }
     }
 
     companion object {

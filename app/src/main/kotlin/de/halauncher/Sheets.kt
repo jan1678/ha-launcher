@@ -92,7 +92,7 @@ fun IconPicker(onPick: (String) -> Unit) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Symbol suchen (englisch)") },
+            placeholder = { Text(tr("Symbol suchen (englisch)", "Search icons")) },
             singleLine = true,
             shape = CardShape,
             modifier = Modifier.fillMaxWidth(),
@@ -114,15 +114,15 @@ fun LauncherDialog(dialog: Dialog, onClose: () -> Unit) {
                 title = { Text(dialog.title) },
                 text = { OutlinedTextField(text, { text = it }, singleLine = true) },
                 confirmButton = { TextButton({ onClose(); dialog.onOk(text.trim()) }) { Text("OK") } },
-                dismissButton = { TextButton(onClose) { Text("Abbrechen") } },
+                dismissButton = { TextButton(onClose) { Text(tr("Abbrechen", "Cancel")) } },
             )
         }
         is Dialog.Confirm -> AlertDialog(
             onDismissRequest = onClose,
             title = { Text(dialog.title) },
             text = { Text(dialog.text) },
-            confirmButton = { TextButton({ onClose(); dialog.onOk() }) { Text("Löschen") } },
-            dismissButton = { TextButton(onClose) { Text("Abbrechen") } },
+            confirmButton = { TextButton({ onClose(); dialog.onOk() }) { Text(tr("Löschen", "Delete")) } },
+            dismissButton = { TextButton(onClose) { Text(tr("Abbrechen", "Cancel")) } },
         )
     }
 }

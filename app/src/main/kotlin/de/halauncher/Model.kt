@@ -5,8 +5,14 @@ import java.util.UUID
 /** Darstellung einer App oder eines Ordners: Icon mit Name darunter oder HA-Kachel. */
 enum class CardStyle { ICON, TILE }
 
-enum class ThemeMode(val label: String, val yaml: String) {
-    SYSTEM("System", "auto"), LIGHT("Hell", "light"), DARK("Dunkel", "dark")
+enum class ThemeMode(val yaml: String) {
+    SYSTEM("auto"), LIGHT("light"), DARK("dark");
+
+    val label get() = when (this) {
+        SYSTEM -> "System"
+        LIGHT -> tr("Hell", "Light")
+        DARK -> tr("Dunkel", "Dark")
+    }
 }
 
 sealed interface Card {
@@ -70,8 +76,14 @@ sealed interface Card {
     data class Latest(override val id: String) : Card
 }
 
-enum class EntityKind(val yaml: String, val label: String) {
-    TILE("tile", "Kachel"), BUTTON("button", "Button"), GAUGE("gauge", "Messanzeige")
+enum class EntityKind(val yaml: String) {
+    TILE("tile"), BUTTON("button"), GAUGE("gauge");
+
+    val label get() = when (this) {
+        TILE -> tr("Kachel", "tile")
+        BUTTON -> "Button"
+        GAUGE -> tr("Messanzeige", "gauge")
+    }
 }
 
 /** Nur Web-Adressen, keine Datei- oder Intent-Adressen. */
@@ -104,7 +116,7 @@ data class Page(
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val title: String = "HA Launcher",
-    val userName: String = "Benutzer",
+    val userName: String = tr("Benutzer", "User"),
     val primaryColor: String? = null,
     val accentColor: String? = null,
     val startPage: String? = null,
@@ -203,6 +215,15 @@ data class LayoutData(
         }
     }
 
+    /** Zieht in einem Ordner die App [dragged] an die Stelle von [target]. */
+    fun moveInFolder(cardId: String, dragged: String, target: String): LayoutData {
+        val folder = card(cardId) as? Card.Folder ?: return this
+        val from = folder.apps.indexOf(dragged)
+        val to = folder.apps.indexOf(target)
+        if (from < 0 || to < 0) return this
+        return updateCard(folder.copy(apps = folder.apps.shifted(dragged, to - from)))
+    }
+
     fun moveCardToSection(cardId: String, sectionId: String): LayoutData {
         val card = card(cardId) ?: return this
         return removeCard(cardId).addCard(sectionId, card)
@@ -231,11 +252,11 @@ data class LayoutData(
         fun default(favorites: List<String> = emptyList()) = LayoutData(
             listOf(
                 Page(
-                    "zuhause", "Zuhause", "home",
+                    "zuhause", tr("Zuhause", "Home"), "home",
                     listOf(
                         ViewDef(
                             "start", "Start",
-                            listOf(Section("favoriten", "Favoriten", "star", favorites.map { Card.App(newId(), it) })),
+                            listOf(Section("favoriten", tr("Favoriten", "Favorites"), "star", favorites.map { Card.App(newId(), it) })),
                         ),
                     ),
                 ),

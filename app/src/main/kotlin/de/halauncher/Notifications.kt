@@ -92,7 +92,7 @@ class Notifications(private val context: Context) {
         true
     } catch (e: PendingIntent.CanceledException) {
         Log.w("HaLauncher", "Benachrichtigung nicht mehr gültig", e)
-        Toast.makeText(context, "Die Benachrichtigung ist nicht mehr gültig", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, tr("Die Benachrichtigung ist nicht mehr gültig", "The notification is no longer valid"), Toast.LENGTH_SHORT).show()
         false
     }
 }
@@ -117,8 +117,10 @@ class NotificationService : NotificationListenerService() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         val ranking = currentRanking
         val users = getSystemService(UserManager::class.java)
+        val apps = (application as LauncherApplication).apps
         target.publish(
-            active.filter { it.packageName != packageName }.mapNotNull { sbn ->
+            // Meldungen aus dem privaten Bereich bleiben in der Systemleiste.
+            active.filter { it.packageName != packageName && !apps.isPrivate(it.user) }.mapNotNull { sbn ->
                 val rank = Ranking().also { ranking.getRanking(sbn.key, it) }
                 toNote(sbn, users.getSerialNumberForUser(sbn.user), rank.canShowBadge())
             },

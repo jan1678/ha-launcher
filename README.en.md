@@ -14,9 +14,9 @@ An Android home screen that feels like the [Home Assistant](https://www.home-ass
 
 ## Features
 
-- **Apps:** search, launch, uninstall, rename, change icon, hide, app shortcuts
+- **Apps:** search, launch, uninstall, rename, change icon, hide, app shortcuts, private space
 - **Structure:** create your own pages, views and sections; reorder the sidebar and hide pages
-- **Cards:** apps as icon or tile, folders, web links; drag and drop to rearrange
+- **Cards:** apps as icon or tile, folders, web links; drag and drop to rearrange, also inside folders; accept shortcuts and widgets from other apps
 - **Android widgets** and **notifications** (badges, a dedicated page, a card for the home screen)
 - **Home Assistant:** sign-in, `tile`, `button`, `entities` and `gauge` cards with live states, dashboards as pages
 - **Configuration:** one YAML file, editable in the app, synced through Google Drive
@@ -27,8 +27,8 @@ Early version. Please note:
 
 - Tested only on a Pixel 8 running Android 17. Android 15 or later is required.
 - The native Home Assistant cards have not been fully tested yet.
-- **The user interface is available in German only.** The documentation of the configuration file is also German.
-- Missing, among other things: dragging inside folders, auto-scroll while dragging, private space, archived apps.
+- The interface is German when the device language is German, and English otherwise. The documentation of the configuration file is German only.
+- Missing, among other things: dragging apps into a folder or from one folder to another.
 
 ## Install
 
@@ -82,7 +82,11 @@ The Home Assistant sign-in token is stored encrypted (Android Keystore) on the d
 
 ### Important for `http://` addresses
 
-A local address using `http://` sends your password and token **unencrypted**. The launcher tries the local address first, even while the phone is on a foreign Wi-Fi. If a device there answers on the same address, it can capture the token. It is safer to configure only an `external_url` using `https://`.
+A local address using `http://` is **unencrypted**. Signing in through it also sends your password unencrypted.
+
+If an `https://` address is configured as well, the launcher connects through that one first and renews the sign-in token only there. The `http://` address is then the fallback; at most a short-lived access token (about 30 minutes) goes over it. Without internet access the local connection therefore only lasts while that token is valid.
+
+With only an `http://` address, the long-lived token goes over it too. On a foreign Wi-Fi, a device answering on the same address can then capture it.
 
 ## License
 

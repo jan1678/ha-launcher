@@ -50,46 +50,46 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                     SheetAction(
                         "arrow-top-right", entry.label,
                         trailing = {
-                            MdiButton("plus", "${entry.label} auf eine Ansicht legen", {
+                            MdiButton("plus", tr("${entry.label} auf eine Ansicht legen", "Put ${entry.label} on a view"), {
                                 chooseSection(entry.label) { section ->
                                     val serial = env.repository.userSerial(entry.info.userHandle)
                                     change { it.addCard(section, Card.Shortcut(newId(), entry.info.`package`, entry.info.id, serial, entry.label)) }
-                                    env.hint("Verknüpfung hinzugefügt")
+                                    env.hint(tr("Verknüpfung hinzugefügt", "Shortcut added"))
                                 }
                             })
                         },
                     ) { close(); env.repository.launchShortcut(entry.info) }
                 }
-                SheetAction("information-outline", "App-Info") { close(); env.repository.showInfo(app) }
-                SheetAction("view-dashboard-edit", "Auf eine Ansicht legen") {
+                SheetAction("information-outline", tr("App-Info", "App info")) { close(); env.repository.showInfo(app) }
+                SheetAction("view-dashboard-edit", tr("Auf eine Ansicht legen", "Put on a view")) {
                     chooseSection(name) { section ->
                         change { it.addCard(section, Card.App(newId(), app.ref)) }
-                        env.hint("$name hinzugefügt")
+                        env.hint(tr("$name hinzugefügt", "$name added"))
                     }
                 }
-                SheetAction("pencil", "Umbenennen") {
+                SheetAction("pencil", tr("Umbenennen", "Rename")) {
                     close()
-                    env.ask(Dialog.Name("App umbenennen (leer = Originalname)", name) { text ->
+                    env.ask(Dialog.Name(tr("App umbenennen (leer = Originalname)", "Rename app (empty = original name)"), name) { text ->
                         change { it.updateApp(app.refs) { c -> c.copy(name = text.takeIf { t -> t.isNotBlank() && t != app.label }) } }
                     })
                 }
-                SheetAction("emoticon-outline", "Symbol ändern") {
+                SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                     env.show(Sheet.PickIcon { icon -> change { it.updateApp(app.refs) { c -> c.copy(icon = icon) } } })
                 }
                 val config = data.appConfig(app.refs)
                 if (config.icon != null) {
-                    SheetAction("restore", "Original-Symbol") { close(); change { it.updateApp(app.refs) { c -> c.copy(icon = null) } } }
+                    SheetAction("restore", tr("Original-Symbol", "Original icon")) { close(); change { it.updateApp(app.refs) { c -> c.copy(icon = null) } } }
                 }
                 val hidden = config.hidden
-                SheetAction(if (hidden) "eye-outline" else "eye-off-outline", if (hidden) "Einblenden" else "Ausblenden") {
+                SheetAction(if (hidden) "eye-outline" else "eye-off-outline", if (hidden) tr("Einblenden", "Show") else tr("Ausblenden", "Hide")) {
                     close()
                     change { it.updateApp(app.refs) { c -> c.copy(hidden = !hidden) } }
-                    if (!hidden) env.hint("Ausgeblendet. Wieder einblenden in den Einstellungen.")
+                    if (!hidden) env.hint(tr("Ausgeblendet. Wieder einblenden in den Einstellungen.", "Hidden. You can show it again in the settings."))
                 }
                 sheet.cardId?.let { cardId ->
-                    SheetAction("close", "Aus dieser Ansicht entfernen") { close(); change { it.removeCard(cardId) } }
+                    SheetAction("close", tr("Aus dieser Ansicht entfernen", "Remove from this view")) { close(); change { it.removeCard(cardId) } }
                 }
-                if (!app.isSystem) SheetAction("delete-outline", "Deinstallieren") { close(); env.repository.uninstall(app) }
+                if (!app.isSystem) SheetAction("delete-outline", tr("Deinstallieren", "Uninstall")) { close(); env.repository.uninstall(app) }
             }
         }
 
@@ -101,59 +101,59 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                 is Card.Shortcut -> card.label to card.style
                 is Card.Link -> card.name to card.style
                 is Card.Widget -> "Widget" to null
-                is Card.Latest -> "Neueste Benachrichtigungen" to null
+                is Card.Latest -> tr("Neueste Benachrichtigungen", "Latest notifications") to null
                 is Card.Entity -> (card.name ?: env.ha.states[card.entity]?.name ?: card.entity) to null
-                is Card.Entities -> (card.title ?: "Entitäten") to null
+                is Card.Entities -> (card.title ?: tr("Entitäten", "Entities")) to null
             }
             SheetMenu(title) {
                 if (card is Card.Folder) {
-                    SheetAction("apps", "Apps auswählen") { env.show(Sheet.FolderApps(card.id)) }
-                    SheetAction("pencil", "Umbenennen") {
+                    SheetAction("apps", tr("Apps auswählen", "Choose apps")) { env.show(Sheet.FolderApps(card.id)) }
+                    SheetAction("pencil", tr("Umbenennen", "Rename")) {
                         close()
-                        env.ask(Dialog.Name("Ordner umbenennen", card.title) { text ->
+                        env.ask(Dialog.Name(tr("Ordner umbenennen", "Rename folder"), card.title) { text ->
                             if (text.isNotEmpty()) change { it.updateCard(card.copy(title = text)) }
                         })
                     }
-                    SheetAction("emoticon-outline", "Symbol ändern") {
+                    SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                         env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
                     }
                 }
                 if (card is Card.Link) {
-                    SheetAction("pencil", "Umbenennen") {
+                    SheetAction("pencil", tr("Umbenennen", "Rename")) {
                         close()
-                        env.ask(Dialog.Name("Link umbenennen", card.name) { text ->
+                        env.ask(Dialog.Name(tr("Link umbenennen", "Rename link"), card.name) { text ->
                             if (text.isNotEmpty()) change { it.updateCard(card.copy(name = text)) }
                         })
                     }
-                    SheetAction("open-in-new", "Adresse ändern") {
+                    SheetAction("open-in-new", tr("Adresse ändern", "Change address")) {
                         close()
-                        env.ask(Dialog.Name("Adresse", card.url) { text ->
+                        env.ask(Dialog.Name(tr("Adresse", "Address"), card.url) { text ->
                             if (isWebUrl(text)) change { it.updateCard(card.copy(url = text)) }
-                            else env.hint("Adresse mit http:// oder https:// angeben")
+                            else env.hint(tr("Adresse mit http:// oder https:// angeben", "Enter an address with http:// or https://"))
                         })
                     }
-                    SheetAction("emoticon-outline", "Symbol ändern") {
+                    SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                         env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
                     }
                 }
                 if (card is Card.Entity) {
-                    SheetAction("information-outline", "Details") { env.show(Sheet.Entity(card.entity)) }
+                    SheetAction("information-outline", tr("Details", "Details")) { env.show(Sheet.Entity(card.entity)) }
                     EntityKind.entries.filter { it != card.kind }.forEach { kind ->
-                        SheetAction("view-grid-outline", "Als ${kind.label} darstellen") { close(); change { it.updateCard(card.copy(kind = kind)) } }
+                        SheetAction("view-grid-outline", tr("Als ${kind.label} darstellen", "Show as ${kind.label}")) { close(); change { it.updateCard(card.copy(kind = kind)) } }
                     }
-                    SheetAction("pencil", "Umbenennen") {
+                    SheetAction("pencil", tr("Umbenennen", "Rename")) {
                         close()
-                        env.ask(Dialog.Name("Name (leer = aus Home Assistant)", card.name.orEmpty()) { text ->
+                        env.ask(Dialog.Name(tr("Name (leer = aus Home Assistant)", "Name (empty = from Home Assistant)"), card.name.orEmpty()) { text ->
                             change { it.updateCard(card.copy(name = text.ifEmpty { null })) }
                         })
                     }
-                    SheetAction("emoticon-outline", "Symbol ändern") {
+                    SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                         env.show(Sheet.PickIcon { icon -> change { it.updateCard(card.copy(icon = icon)) } })
                     }
                 }
                 if (style != null) {
                     val other = if (style == CardStyle.ICON) CardStyle.TILE else CardStyle.ICON
-                    SheetAction("view-grid-outline", if (other == CardStyle.TILE) "Als Kachel darstellen" else "Als Icon darstellen") {
+                    SheetAction("view-grid-outline", if (other == CardStyle.TILE) tr("Als Kachel darstellen", "Show as tile") else tr("Als Icon darstellen", "Show as icon")) {
                         close()
                         change {
                             it.updateCard(
@@ -168,12 +168,12 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
                         }
                     }
                 }
-                SheetAction("arrow-left", "Nach vorn") { change { it.shiftCard(card.id, -1) } }
-                SheetAction("arrow-right", "Nach hinten") { change { it.shiftCard(card.id, 1) } }
-                SheetAction("folder-move-outline", "In anderen Abschnitt") {
-                    chooseSection("Verschieben nach") { section -> change { it.moveCardToSection(card.id, section) } }
+                SheetAction("arrow-left", tr("Nach vorn", "Move forward")) { change { it.shiftCard(card.id, -1) } }
+                SheetAction("arrow-right", tr("Nach hinten", "Move back")) { change { it.shiftCard(card.id, 1) } }
+                SheetAction("folder-move-outline", tr("In anderen Abschnitt", "Move to another section")) {
+                    chooseSection(tr("Verschieben nach", "Move to")) { section -> change { it.moveCardToSection(card.id, section) } }
                 }
-                SheetAction("delete-outline", "Von der Ansicht entfernen") { close(); change { it.removeCard(card.id) } }
+                SheetAction("delete-outline", tr("Von der Ansicht entfernen", "Remove from the view")) { close(); change { it.removeCard(card.id) } }
             }
         }
 
@@ -182,21 +182,10 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             val content = folder.apps.mapNotNull { byKey[it] }
             SheetTitle(folder.title)
             if (content.isEmpty()) {
-                SheetAction("plus", "Apps auswählen") { env.show(Sheet.FolderApps(folder.id)) }
+                SheetAction("plus", tr("Apps auswählen", "Choose apps")) { env.show(Sheet.FolderApps(folder.id)) }
                 Box(Modifier.height(32.dp))
             } else {
-                LazyVerticalGrid(GridCells.Fixed(data.settings.iconsPerRow), Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
-                    items(content, key = { it.key }) { app ->
-                        IconCell(
-                            data.image(app), data.label(app), data.settings.iconsPerRow,
-                            badge = env.badges[app.owner()] ?: 0,
-                            modifier = Modifier.height(IconCellHeight).clip(CardShape).combinedClickable(
-                                onClick = { close(); env.repository.launch(app) },
-                                onLongClick = { env.show(Sheet.AppMenu(app.ref, null)) },
-                            ),
-                        )
-                    }
-                }
+                FolderGrid(folder, content, data, env)
             }
         }
 
@@ -209,33 +198,33 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             }
         }
 
-        is Sheet.AddCard -> SheetMenu("Karte hinzufügen") {
+        is Sheet.AddCard -> SheetMenu(tr("Karte hinzufügen", "Add card")) {
             SheetAction("apps", "App") { env.show(Sheet.PickApp(sheet.sectionId)) }
-            SheetAction("home-assistant", "Home-Assistant-Entität") { env.show(Sheet.PickEntity(sheet.sectionId)) }
-            SheetAction("widgets-outline", "Android-Widget") { env.show(Sheet.PickWidget(sheet.sectionId)) }
-            SheetAction("bell-outline", "Neueste Benachrichtigungen") {
+            SheetAction("home-assistant", tr("Home-Assistant-Entität", "Home Assistant entity")) { env.show(Sheet.PickEntity(sheet.sectionId)) }
+            SheetAction("widgets-outline", tr("Android-Widget", "Android widget")) { env.show(Sheet.PickWidget(sheet.sectionId)) }
+            SheetAction("bell-outline", tr("Neueste Benachrichtigungen", "Latest notifications")) {
                 close()
                 change { it.addCard(sheet.sectionId, Card.Latest(newId())) }
             }
             SheetAction("open-in-new", "Link") {
                 close()
-                env.ask(Dialog.Name("Adresse des Links", "https://") { url ->
-                    if (!isWebUrl(url)) env.hint("Adresse mit http:// oder https:// angeben")
-                    else env.ask(Dialog.Name("Name des Links", host(url)) { name ->
+                env.ask(Dialog.Name(tr("Adresse des Links", "Link address"), "https://") { url ->
+                    if (!isWebUrl(url)) env.hint(tr("Adresse mit http:// oder https:// angeben", "Enter an address with http:// or https://"))
+                    else env.ask(Dialog.Name(tr("Name des Links", "Link name"), host(url)) { name ->
                         change { it.addCard(sheet.sectionId, Card.Link(newId(), url, name.ifEmpty { host(url) })) }
                     })
                 })
             }
-            SheetAction("folder-outline", "Ordner") {
+            SheetAction("folder-outline", tr("Ordner", "Folder")) {
                 close()
-                env.ask(Dialog.Name("Neuer Ordner", "Ordner") { text ->
-                    val folder = Card.Folder(newId(), text.ifEmpty { "Ordner" })
+                env.ask(Dialog.Name(tr("Neuer Ordner", "New folder"), tr("Ordner", "Folder")) { text ->
+                    val folder = Card.Folder(newId(), text.ifEmpty { tr("Ordner", "Folder") })
                     change { it.addCard(sheet.sectionId, folder) }
                     env.show(Sheet.FolderApps(folder.id))
                 })
             }
             Text(
-                "Verknüpfungen: App lange drücken und bei der Verknüpfung auf + tippen.",
+                tr("Verknüpfungen: App lange drücken und bei der Verknüpfung auf + tippen.", "Shortcuts: long-press an app and tap + next to the shortcut."),
                 Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = LocalHaColors.current.secondaryText,
             )
@@ -243,12 +232,12 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
 
         is Sheet.Entity -> EntityDetail(env.ha, sheet.entity, env.hint)
 
-        is Sheet.PickEntity -> HaPicker("Entität suchen", env.ha::entities) { choice ->
+        is Sheet.PickEntity -> HaPicker(tr("Entität suchen", "Search entities"), env.ha::entities) { choice ->
             close()
             change { it.addCard(sheet.sectionId, Card.Entity(newId(), EntityKind.TILE, choice.id)) }
         }
 
-        Sheet.PickDashboard -> HaPicker("Dashboard suchen", env.ha::dashboards) { choice ->
+        Sheet.PickDashboard -> HaPicker(tr("Dashboard suchen", "Search dashboards"), env.ha::dashboards) { choice ->
             close()
             val page = Page(newId(), choice.title, choice.icon, emptyList(), choice.id)
             change { it.copy(pages = it.pages + page) }
@@ -275,24 +264,24 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             val section = data.sections.firstOrNull { it.id == sheet.sectionId } ?: return
             val view = data.views.first { section in it.sections }
             fun shift(by: Int) = change { it.updateView(view.id) { v -> v.copy(sections = v.sections.shifted(section, by)) } }
-            SheetMenu("Abschnitt ${section.title}") {
-                SheetAction("pencil", "Umbenennen") {
+            SheetMenu(tr("Abschnitt ${section.title}", "Section ${section.title}")) {
+                SheetAction("pencil", tr("Umbenennen", "Rename")) {
                     close()
-                    env.ask(Dialog.Name("Abschnitt umbenennen", section.title) { text ->
+                    env.ask(Dialog.Name(tr("Abschnitt umbenennen", "Rename section"), section.title) { text ->
                         change { it.updateSection(section.id) { s -> s.copy(title = text) } }
                     })
                 }
-                SheetAction("emoticon-outline", "Symbol ändern") {
+                SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                     env.show(Sheet.PickIcon { icon -> change { it.updateSection(section.id) { s -> s.copy(icon = icon) } } })
                 }
-                SheetAction("arrow-up", "Nach oben") { shift(-1) }
-                SheetAction("arrow-down", "Nach unten") { shift(1) }
-                SheetAction("delete-outline", "Abschnitt löschen") {
+                SheetAction("arrow-up", tr("Nach oben", "Move up")) { shift(-1) }
+                SheetAction("arrow-down", tr("Nach unten", "Move down")) { shift(1) }
+                SheetAction("delete-outline", tr("Abschnitt löschen", "Delete section")) {
                     close()
                     if (section.cards.isEmpty()) {
                         change { it.removeSection(section.id) }
                     } else {
-                        env.ask(Dialog.Confirm("Abschnitt löschen?", "Alle Karten darin werden von der Ansicht entfernt, auch Widgets.") {
+                        env.ask(Dialog.Confirm(tr("Abschnitt löschen?", "Delete section?"), tr("Alle Karten darin werden von der Ansicht entfernt, auch Widgets.", "All its cards will be removed from the view, including widgets.")) {
                             change { it.removeSection(section.id) }
                         })
                     }
@@ -304,19 +293,19 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
             val view = data.views.firstOrNull { it.id == sheet.viewId } ?: return
             val page = data.pages.first { view in it.views }
             fun shift(by: Int) = change { it.updatePage(page.id) { p -> p.copy(views = p.views.shifted(view, by)) } }
-            SheetMenu("Ansicht ${view.title}") {
-                SheetAction("pencil", "Umbenennen") {
+            SheetMenu(tr("Ansicht ${view.title}", "View ${view.title}")) {
+                SheetAction("pencil", tr("Umbenennen", "Rename")) {
                     close()
-                    env.ask(Dialog.Name("Ansicht umbenennen", view.title) { text ->
+                    env.ask(Dialog.Name(tr("Ansicht umbenennen", "Rename view"), view.title) { text ->
                         if (text.isNotEmpty()) change { it.updateView(view.id) { v -> v.copy(title = text) } }
                     })
                 }
-                SheetAction("arrow-left", "Nach links") { shift(-1) }
-                SheetAction("arrow-right", "Nach rechts") { shift(1) }
+                SheetAction("arrow-left", tr("Nach links", "Move left")) { shift(-1) }
+                SheetAction("arrow-right", tr("Nach rechts", "Move right")) { shift(1) }
                 if (page.views.size > 1) {
-                    SheetAction("delete-outline", "Ansicht löschen") {
+                    SheetAction("delete-outline", tr("Ansicht löschen", "Delete view")) {
                         close()
-                        env.ask(Dialog.Confirm("Ansicht „${view.title}“ löschen?", "Abschnitte, Karten und Widgets darin werden entfernt.") {
+                        env.ask(Dialog.Confirm(tr("Ansicht „${view.title}“ löschen?", "Delete view “${view.title}”?"), tr("Abschnitte, Karten und Widgets darin werden entfernt.", "Its sections, cards and widgets will be removed.")) {
                             change { it.removeView(view.id) }
                         })
                     }
@@ -327,22 +316,22 @@ fun SheetContent(sheet: Sheet, env: SheetEnvironment) {
         is Sheet.PageMenu -> {
             val page = data.pages.firstOrNull { it.id == sheet.pageId } ?: return
             fun shift(by: Int) = change { it.copy(pages = it.pages.shifted(page, by)) }
-            SheetMenu("Seite ${page.title}") {
-                SheetAction("pencil", "Umbenennen") {
+            SheetMenu(tr("Seite ${page.title}", "Page ${page.title}")) {
+                SheetAction("pencil", tr("Umbenennen", "Rename")) {
                     close()
-                    env.ask(Dialog.Name("Seite umbenennen", page.title) { text ->
+                    env.ask(Dialog.Name(tr("Seite umbenennen", "Rename page"), page.title) { text ->
                         if (text.isNotEmpty()) change { it.updatePage(page.id) { p -> p.copy(title = text) } }
                     })
                 }
-                SheetAction("emoticon-outline", "Symbol ändern") {
+                SheetAction("emoticon-outline", tr("Symbol ändern", "Change icon")) {
                     env.show(Sheet.PickIcon { icon -> change { it.updatePage(page.id) { p -> p.copy(icon = icon) } } })
                 }
-                SheetAction("arrow-up", "In der Seitenleiste nach oben") { shift(-1) }
-                SheetAction("arrow-down", "In der Seitenleiste nach unten") { shift(1) }
+                SheetAction("arrow-up", tr("In der Seitenleiste nach oben", "Move up in the sidebar")) { shift(-1) }
+                SheetAction("arrow-down", tr("In der Seitenleiste nach unten", "Move down in the sidebar")) { shift(1) }
                 if (data.pages.size > 1) {
-                    SheetAction("delete-outline", "Seite löschen") {
+                    SheetAction("delete-outline", tr("Seite löschen", "Delete page")) {
                         close()
-                        env.ask(Dialog.Confirm("Seite „${page.title}“ löschen?", "Alle Ansichten, Karten und Widgets darin werden entfernt.") {
+                        env.ask(Dialog.Confirm(tr("Seite „${page.title}“ löschen?", "Delete page “${page.title}”?"), tr("Alle Ansichten, Karten und Widgets darin werden entfernt.", "All its views, cards and widgets will be removed.")) {
                             change { it.removePage(page.id) }
                         })
                     }

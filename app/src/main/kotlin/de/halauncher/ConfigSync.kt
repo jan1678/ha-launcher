@@ -52,14 +52,14 @@ class ConfigSync(private val context: Context, private val store: LayoutStore) {
             context.contentResolver.takePersistableUriPermission(uri, read or write)
         } catch (e: SecurityException) {
             Log.w("HaLauncher", "Kein dauerhafter Zugriff", e)
-            error = "Für diese Datei lässt sich kein dauerhafter Zugriff speichern."
+            error = tr("Für diese Datei lässt sich kein dauerhafter Zugriff speichern.", "Lasting access to this file cannot be saved.")
             return
         }
         val name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
-        }.getOrNull() ?: "Konfigurationsdatei"
+        }.getOrNull() ?: tr("Konfigurationsdatei", "Configuration file")
         preferences.edit().clear().putString(KEY_URI, uri.toString()).putString(KEY_NAME, name).apply()
         fileName = name
         sync()
@@ -108,14 +108,14 @@ class ConfigSync(private val context: Context, private val store: LayoutStore) {
         lastCheck = System.currentTimeMillis()
         scope.launch {
             lock.withLock {
-                status = "Abgleich läuft …"
+                status = tr("Abgleich läuft …", "Syncing …")
                 try {
                     block()
                 } catch (e: ConfigError) {
-                    error = "Datei in Drive nicht übernommen. ${e.message}"
+                    error = tr("Datei in Drive nicht übernommen. ${e.message}", "File in Drive not applied. ${e.message}")
                 } catch (e: Exception) {
                     Log.w("HaLauncher", "Abgleich fehlgeschlagen", e)
-                    error = "Die Datei ist gerade nicht erreichbar."
+                    error = tr("Die Datei ist gerade nicht erreichbar.", "The file cannot be reached right now.")
                 }
                 showLastSync()
             }
@@ -163,7 +163,7 @@ class ConfigSync(private val context: Context, private val store: LayoutStore) {
             runCatching { context.contentResolver.refresh(source, null, null) }
             requireNotNull(context.contentResolver.openInputStream(source)).use { input ->
                 val bytes = input.readNBytes(MAX_BYTES + 1)
-                if (bytes.size > MAX_BYTES) throw ConfigError(null, "Die Datei ist zu groß.")
+                if (bytes.size > MAX_BYTES) throw ConfigError(null, tr("Die Datei ist zu groß.", "The file is too large."))
                 String(bytes)
             }
         }
@@ -179,7 +179,7 @@ class ConfigSync(private val context: Context, private val store: LayoutStore) {
 
     private fun showLastSync() {
         val time = preferences.getLong(KEY_TIME, 0)
-        status = if (time == 0L) "Noch nicht abgeglichen" else "Zuletzt abgeglichen: " + DateUtils.getRelativeTimeSpanString(
+        status = if (time == 0L) tr("Noch nicht abgeglichen", "Not synced yet") else tr("Zuletzt abgeglichen: ", "Last synced: ") + DateUtils.getRelativeTimeSpanString(
             time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
         )
     }

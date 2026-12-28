@@ -49,12 +49,12 @@ fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         if (base == null) {
-            Text("Keine Adresse eingetragen.", Modifier.padding(16.dp), color = colors.text)
+            Text(tr("Keine Adresse eingetragen.", "No address entered."), Modifier.padding(16.dp), color = colors.text)
             return@Column
         }
         error?.let { Text(it, Modifier.padding(16.dp), color = colors.accent) }
         if (urls.size > 1) {
-            OutlineButton("swap-horizontal", "Andere Adresse versuchen (aktuell $base)") {
+            OutlineButton("swap-horizontal", tr("Andere Adresse versuchen (aktuell $base)", "Try another address (current: $base)")) {
                 index = (index + 1) % urls.size
                 error = null
             }
@@ -79,7 +79,7 @@ fun LoginScreen(ha: HaClient, urls: List<String>, onDone: () -> Unit) {
                                             ha.signIn(base, code, urls)
                                             onDone()
                                         } catch (e: Exception) {
-                                            error = "Anmeldung fehlgeschlagen: ${e.message}"
+                                            error = tr("Anmeldung fehlgeschlagen: ${e.message}", "Sign-in failed: ${e.message}")
                                         }
                                     }
                                 }
@@ -138,8 +138,8 @@ fun HaWebPage(ha: HaClient, path: String, reload: Int, onSetup: () -> Unit) {
     if (url == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(Modifier.padding(24.dp)) {
-                Text(ha.error ?: if (ha.signedIn) "Verbindung wird aufgebaut …" else "Nicht bei Home Assistant angemeldet.", color = colors.text)
-                OutlineButton("cog", "Zu den Einstellungen", onSetup)
+                Text(ha.error ?: if (ha.signedIn) tr("Verbindung wird aufgebaut …", "Connecting …") else tr("Nicht bei Home Assistant angemeldet.", "Not signed in to Home Assistant."), color = colors.text)
+                OutlineButton("cog", tr("Zu den Einstellungen", "Go to settings"), onSetup)
             }
         }
         return

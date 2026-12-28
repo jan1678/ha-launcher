@@ -44,7 +44,7 @@ private fun shown(ha: HaClient, entity: String, name: String?, icon: String?): S
         state,
         name ?: state?.name ?: entity,
         icon ?: state?.icon() ?: "bookmark",
-        state?.display() ?: if (!ha.signedIn) "Nicht angemeldet" else if (ha.activeUrl == null) "Keine Verbindung" else "Unbekannte Entität",
+        state?.display() ?: if (!ha.signedIn) tr("Nicht angemeldet", "Not signed in") else if (ha.activeUrl == null) tr("Keine Verbindung", "No connection") else tr("Unbekannte Entität", "Unknown entity"),
     )
 }
 
@@ -59,7 +59,7 @@ private fun StateIcon(shown: Shown, size: Dp, onToggle: (() -> Unit)?) {
     }
     Box(
         Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.18f))
-            .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = "${shown.name} schalten", onClick = onToggle)),
+            .then(if (onToggle == null) Modifier else Modifier.clickable(onClickLabel = tr("${shown.name} schalten", "Toggle ${shown.name}"), onClick = onToggle)),
         contentAlignment = Alignment.Center,
     ) { MdiIcon(shown.icon, size = size * 0.6f, tint = tint) }
 }

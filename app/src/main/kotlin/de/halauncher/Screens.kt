@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -61,7 +62,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, count: Int, on
     OutlinedTextField(
         value = query,
         onValueChange = onQuery,
-        placeholder = { Text("$count Apps durchsuchen") },
+        placeholder = { Text(tr("$count Apps durchsuchen", "Search $count apps")) },
         leadingIcon = { MdiIcon("magnify", tint = LocalHaColors.current.secondaryText) },
         singleLine = true,
         shape = CardShape,
@@ -80,6 +81,7 @@ fun AppsScreen(
     onApp: (AppEntry) -> Unit,
     onAppLong: (AppEntry) -> Unit,
     onStore: () -> Unit,
+    repository: AppRepository,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -98,12 +100,41 @@ fun AppsScreen(
                     badge = badges[app.owner()] ?: 0,
                 )
             }
+            val space = repository.privateSpace
+            // Bei einer Suche bleibt der private Bereich außen vor.
+            if (space != null && query.isBlank()) {
+                item(key = "private-space", span = { GridItemSpan(maxLineSpan) }) { PrivateSpaceHeader(space, repository) }
+                items(space.apps, key = { it.key }) { app ->
+                    IconCell(
+                        CardImage(app.icon), app.label, layout.settings.iconsPerRow,
+                        // Langer Druck öffnet die App-Info; Umbenennen und Ablegen gibt es hier nicht.
+                        Modifier.height(IconCellHeight).clip(CardShape)
+                            .combinedClickable(onClick = { repository.launch(app) }, onLongClick = { repository.showInfo(app) }),
+                    )
+                }
+            }
         }
         TextButton(onStore, Modifier.align(Alignment.CenterHorizontally)) {
             MdiIcon("plus", tint = LocalHaColors.current.primary)
             Spacer(Modifier.width(8.dp))
-            Text("App installieren")
+            Text(tr("App installieren", "Install app"))
         }
+    }
+}
+
+@Composable
+private fun PrivateSpaceHeader(space: AppRepository.PrivateSpace, repository: AppRepository) {
+    val ha = LocalHaColors.current
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        MdiIcon(if (space.locked) "lock" else "lock-open-variant", size = 20.dp, tint = ha.secondaryText)
+        Spacer(Modifier.width(8.dp))
+        Text(tr("Privater Bereich", "Private space"), Modifier.weight(1f), color = ha.text)
+        if (!space.locked) {
+            repository.privateSpaceSettings()?.let { settings ->
+                MdiButton("cog", tr("Einstellungen des privaten Bereichs", "Private space settings"), { repository.openPrivateSpaceSettings(settings) })
+            }
+        }
+        TextButton({ repository.setPrivateLocked(space, !space.locked) }) { Text(if (space.locked) tr("Entsperren", "Unlock") else tr("Sperren", "Lock")) }
     }
 }
 
@@ -163,32 +194,32 @@ fun SettingsScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { HomeAssistantCard(layout.homeAssistant, server, actions) }
         item {
-            SettingsCard("Konfigurationsdatei") {
+            SettingsCard(tr("Konfigurationsdatei", "Configuration file")) {
                 val name = sync.fileName
                 if (name == null) {
-                    Text("Nur auf diesem Gerät gespeichert.", color = ha.secondaryText)
-                    OutlineButton("file-find-outline", "Vorhandene Datei in Drive wählen", actions.openFile)
-                    OutlineButton("file-plus-outline", "Neue Datei in Drive anlegen", actions.createFile)
+                    Text(tr("Nur auf diesem Gerät gespeichert.", "Stored only on this device."), color = ha.secondaryText)
+                    OutlineButton("file-find-outline", tr("Vorhandene Datei in Drive wählen", "Choose existing file in Drive"), actions.openFile)
+                    OutlineButton("file-plus-outline", tr("Neue Datei in Drive anlegen", "Create new file in Drive"), actions.createFile)
                 } else {
                     Text(name, color = ha.text)
                     Text(sync.status, color = ha.secondaryText, fontSize = 12.sp)
                     sync.error?.let { Text(it, color = ha.accent) }
                     if (sync.conflict) {
-                        Text("Handy und Drive unterscheiden sich. Welche Fassung gilt?", color = ha.accent)
-                        OutlineButton("cloud-download-outline", "Fassung aus Drive übernehmen") { sync.takeRemote() }
-                        OutlineButton("cloud-upload-outline", "Fassung vom Handy nach Drive") { sync.takeLocal() }
+                        Text(tr("Handy und Drive unterscheiden sich. Welche Fassung gilt?", "Phone and Drive differ. Which version counts?"), color = ha.accent)
+                        OutlineButton("cloud-download-outline", tr("Fassung aus Drive übernehmen", "Use the version from Drive")) { sync.takeRemote() }
+                        OutlineButton("cloud-upload-outline", tr("Fassung vom Handy nach Drive", "Copy the phone's version to Drive")) { sync.takeLocal() }
                     } else {
-                        OutlineButton("sync", "Jetzt abgleichen") { sync.sync() }
-                        OutlineButton("cloud-download-outline", "Aus Drive laden") { sync.takeRemote() }
-                        OutlineButton("cloud-upload-outline", "Nach Drive speichern") { sync.takeLocal() }
+                        OutlineButton("sync", tr("Jetzt abgleichen", "Sync now")) { sync.sync() }
+                        OutlineButton("cloud-download-outline", tr("Aus Drive laden", "Load from Drive")) { sync.takeRemote() }
+                        OutlineButton("cloud-upload-outline", tr("Nach Drive speichern", "Save to Drive")) { sync.takeLocal() }
                     }
-                    TextButton({ sync.unlink() }) { Text("Verbindung zur Datei lösen") }
+                    TextButton({ sync.unlink() }) { Text(tr("Verbindung zur Datei lösen", "Unlink the file")) }
                 }
-                OutlineButton("code-braces", "Als YAML bearbeiten", actions.editConfig)
+                OutlineButton("code-braces", tr("Als YAML bearbeiten", "Edit as YAML"), actions.editConfig)
             }
         }
         item {
-            SettingsCard("Darstellung") {
+            SettingsCard(tr("Darstellung", "Appearance")) {
                 ThemeMode.entries.forEach {
                     Row(Modifier.fillMaxWidth().clickable { actions.theme(it) }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = it == layout.settings.theme, onClick = { actions.theme(it) })
@@ -200,33 +231,33 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp).toggleable(swipeUp, role = Role.Switch, onValueChange = actions.swipeUpSearch),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Von unten nach oben wischen öffnet alle Apps", Modifier.weight(1f).padding(end = 12.dp), color = ha.text)
+                    Text(tr("Von unten nach oben wischen öffnet alle Apps", "Swipe up to open all apps"), Modifier.weight(1f).padding(end = 12.dp), color = ha.text)
                     Switch(checked = swipeUp, onCheckedChange = null)
                 }
-                Text("Farben, Raster und Seitenleiste stellst du in der YAML ein.", color = ha.secondaryText, fontSize = 12.sp)
+                Text(tr("Farben, Raster und Seitenleiste stellst du in der YAML ein.", "Colors, grid and sidebar are set in the YAML."), color = ha.secondaryText, fontSize = 12.sp)
             }
         }
         item {
             SettingsCard("System") {
                 if (isDefaultHome) {
-                    OutlineButton("home-switch", "Anderen Startbildschirm wählen") {
+                    OutlineButton("home-switch", tr("Anderen Startbildschirm wählen", "Choose another home screen")) {
                         actions.androidSettings(AndroidSettings.ACTION_HOME_SETTINGS)
                     }
                 } else {
-                    OutlineButton("home-switch", "Als Startbildschirm festlegen", actions.requestHome)
+                    OutlineButton("home-switch", tr("Als Startbildschirm festlegen", "Set as home screen"), actions.requestHome)
                 }
-                OutlineButton("cog", "Android-Einstellungen") { actions.androidSettings(AndroidSettings.ACTION_SETTINGS) }
+                OutlineButton("cog", tr("Android-Einstellungen", "Android settings")) { actions.androidSettings(AndroidSettings.ACTION_SETTINGS) }
             }
         }
         val hidden = apps.filter { layout.appConfig(it.refs).hidden }
         if (hidden.isNotEmpty()) item {
-            SettingsCard("Ausgeblendete Apps") {
+            SettingsCard(tr("Ausgeblendete Apps", "Hidden apps")) {
                 hidden.forEach { app ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CardIcon(layout.image(app), 32.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(layout.label(app), Modifier.weight(1f), color = ha.text)
-                        TextButton({ actions.unhide(app) }) { Text("Einblenden") }
+                        TextButton({ actions.unhide(app) }) { Text(tr("Einblenden", "Show")) }
                     }
                 }
             }
@@ -256,14 +287,14 @@ private fun HomeAssistantCard(config: HaConfig, server: HaClient, actions: Setti
 
     SettingsCard("Home Assistant") {
         Text(
-            server.activeUrl?.let { "Verbunden mit $it" } ?: server.error
-                ?: if (server.signedIn) "Angemeldet, nicht verbunden" else "Nicht angemeldet",
+            server.activeUrl?.let { tr("Verbunden mit $it", "Connected to $it") } ?: server.error
+                ?: if (server.signedIn) tr("Angemeldet, nicht verbunden", "Signed in, not connected") else tr("Nicht angemeldet", "Not signed in"),
             color = if (server.error != null) colors.accent else colors.secondaryText,
         )
-        field(internal, "Adresse im Heimnetz (http://…:8123)") { internal = it; invalid = false }
-        field(external, "Adresse von unterwegs (https://…)") { external = it; invalid = false }
-        if (invalid) Text("Bitte nur die Adresse ohne Pfad angeben, unterwegs mit https.", color = colors.accent)
-        OutlineButton("login", if (server.signedIn) "Speichern und neu anmelden" else "Speichern und anmelden") {
+        field(internal, tr("Adresse im Heimnetz (http://…:8123)", "Home network address (http://…:8123)")) { internal = it; invalid = false }
+        field(external, tr("Adresse von unterwegs (https://…)", "Remote address (https://…)")) { external = it; invalid = false }
+        if (invalid) Text(tr("Bitte nur die Adresse ohne Pfad angeben, unterwegs mit https.", "Enter only the address without a path; the remote one must use https."), color = colors.accent)
+        OutlineButton("login", if (server.signedIn) tr("Speichern und neu anmelden", "Save and sign in again") else tr("Speichern und anmelden", "Save and sign in")) {
             val new = HaConfig(normalized(internal), normalized(external))
             if (new.urls.isEmpty() || (internal.isNotBlank() && new.internalUrl == null) || (external.isNotBlank() && new.externalUrl?.startsWith("https://") != true)) {
                 invalid = true
@@ -272,8 +303,8 @@ private fun HomeAssistantCard(config: HaConfig, server: HaClient, actions: Setti
             }
         }
         if (server.signedIn) {
-            OutlineButton("view-dashboard-outline", "HA-Dashboard als Seite hinzufügen", actions.addDashboard)
-            TextButton({ server.signOut() }) { Text("Abmelden") }
+            OutlineButton("view-dashboard-outline", tr("HA-Dashboard als Seite hinzufügen", "Add HA dashboard as page"), actions.addDashboard)
+            TextButton({ server.signOut() }) { Text(tr("Abmelden", "Sign out")) }
         }
     }
 }
@@ -297,7 +328,7 @@ fun ConfigEditor(store: LayoutStore, onSaved: () -> Unit) {
                 modifier = Modifier.fillMaxSize().padding(12.dp),
             )
         }
-        OutlineButton("content-save-outline", "Prüfen und übernehmen") {
+        OutlineButton("content-save-outline", tr("Prüfen und übernehmen", "Check and apply")) {
             try {
                 store.replace(text)
                 onSaved()

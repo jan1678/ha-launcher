@@ -142,9 +142,9 @@ fun LauncherApp(
 
     fun addPage() {
         scope.launch { drawer.close() }
-        dialog = Dialog.Name("Neue Seite", "") { name ->
-            val view = ViewDef(newId(), "Start", listOf(Section(newId(), "Favoriten")))
-            val page = Page(newId(), name.ifEmpty { "Neue Seite" }, "view-dashboard", listOf(view))
+        dialog = Dialog.Name(tr("Neue Seite", "New page"), "") { name ->
+            val view = ViewDef(newId(), "Start", listOf(Section(newId(), tr("Favoriten", "Favorites"))))
+            val page = Page(newId(), name.ifEmpty { tr("Neue Seite", "New page") }, "view-dashboard", listOf(view))
             layout.update { it.copy(pages = it.pages + page) }
             open(page.id)
         }
@@ -176,10 +176,10 @@ fun LauncherApp(
         val page = data.pages.firstOrNull { it.id == current }
         val title = page?.title ?: when (current) {
             APPS -> "Apps"
-            SETTINGS -> "Einstellungen"
+            SETTINGS -> tr("Einstellungen", "Settings")
             CONFIG -> "YAML"
-            LOGIN -> "Anmelden"
-            else -> "Benachrichtigungen"
+            LOGIN -> tr("Anmelden", "Sign in")
+            else -> tr("Benachrichtigungen", "Notifications")
         }
         key(current) {
             val views = page?.views.orEmpty()
@@ -188,16 +188,16 @@ fun LauncherApp(
 
             fun addSection() {
                 val view = shownView ?: return
-                dialog = Dialog.Name("Neuer Abschnitt", "") { name ->
-                    val section = Section(newId(), name.ifEmpty { "Abschnitt" })
+                dialog = Dialog.Name(tr("Neuer Abschnitt", "New section"), "") { name ->
+                    val section = Section(newId(), name.ifEmpty { tr("Abschnitt", "Section") })
                     layout.update { it.updateView(view.id) { v -> v.copy(sections = v.sections + section) } }
                 }
             }
 
             fun addView() {
                 val owner = page ?: return
-                dialog = Dialog.Name("Neue Ansicht", "") { name ->
-                    val view = ViewDef(newId(), name.ifEmpty { "Ansicht" }, listOf(Section(newId(), "Favoriten")))
+                dialog = Dialog.Name(tr("Neue Ansicht", "New view"), "") { name ->
+                    val view = ViewDef(newId(), name.ifEmpty { tr("Ansicht", "View") }, listOf(Section(newId(), tr("Favoriten", "Favorites"))))
                     layout.update { it.updatePage(owner.id) { p -> p.copy(views = p.views + view) } }
                     scope.launch { pager.animateScrollToPage(views.size) }
                 }
@@ -223,9 +223,9 @@ fun LauncherApp(
                 topBar = {
                     Column(Modifier.background(ha.card).statusBarsPadding()) {
                         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            MdiButton("menu", "Seitenleiste öffnen", { scope.launch { drawer.open() } })
+                            MdiButton("menu", tr("Seitenleiste öffnen", "Open sidebar"), { scope.launch { drawer.open() } })
                             Text(
-                                if (edit) "Bearbeiten" else title,
+                                if (edit) tr("Bearbeiten", "Edit") else title,
                                 fontSize = 20.sp,
                                 color = ha.text,
                                 modifier = Modifier.weight(1f).padding(start = 12.dp),
@@ -233,31 +233,31 @@ fun LauncherApp(
                             if (page?.path != null) {
                                 OverflowMenu(
                                     listOf<Pair<String, () -> Unit>>(
-                                        "Neu laden" to { reload++ },
-                                        "Seite bearbeiten" to { sheet = Sheet.PageMenu(page.id) },
-                                        "Einstellungen" to { open(SETTINGS) },
+                                        tr("Neu laden", "Reload") to { reload++ },
+                                        tr("Seite bearbeiten", "Edit page") to { sheet = Sheet.PageMenu(page.id) },
+                                        tr("Einstellungen", "Settings") to { open(SETTINGS) },
                                     ),
                                 )
                             } else if (page != null) {
                                 if (edit) {
-                                    MdiButton("check", "Bearbeiten beenden", { edit = false }, ha.primary)
+                                    MdiButton("check", tr("Bearbeiten beenden", "Finish editing"), { edit = false }, ha.primary)
                                 } else {
-                                    MdiButton("magnify", "Apps suchen", { open(APPS, search = true) })
-                                    MdiButton("pencil", "Seite bearbeiten", { edit = true })
+                                    MdiButton("magnify", tr("Apps suchen", "Search apps"), { open(APPS, search = true) })
+                                    MdiButton("pencil", tr("Seite bearbeiten", "Edit page"), { edit = true })
                                 }
                                 OverflowMenu(
                                     if (edit) {
                                         listOf<Pair<String, () -> Unit>>(
-                                            "Abschnitt hinzufügen" to ::addSection,
-                                            "Ansicht hinzufügen" to ::addView,
-                                            "Ansicht bearbeiten" to { shownView?.let { sheet = Sheet.ViewMenu(it.id) } },
-                                            "Seite hinzufügen" to ::addPage,
-                                            "Seite bearbeiten" to { sheet = Sheet.PageMenu(page.id) },
+                                            tr("Abschnitt hinzufügen", "Add section") to ::addSection,
+                                            tr("Ansicht hinzufügen", "Add view") to ::addView,
+                                            tr("Ansicht bearbeiten", "Edit view") to { shownView?.let { sheet = Sheet.ViewMenu(it.id) } },
+                                            tr("Seite hinzufügen", "Add page") to ::addPage,
+                                            tr("Seite bearbeiten", "Edit page") to { sheet = Sheet.PageMenu(page.id) },
                                         )
                                     } else {
                                         listOf<Pair<String, () -> Unit>>(
-                                            "Widget hinzufügen" to ::addWidgetToView,
-                                            "Einstellungen" to { open(SETTINGS) },
+                                            tr("Widget hinzufügen", "Add widget") to ::addWidgetToView,
+                                            tr("Einstellungen", "Settings") to { open(SETTINGS) },
                                         )
                                     },
                                 )
@@ -313,7 +313,7 @@ fun LauncherApp(
                                 ha = server,
                                 notice = when {
                                     current != start || index != 0 -> null
-                                    sync.conflict -> "Handy und Drive haben unterschiedliche Konfigurationen."
+                                    sync.conflict -> tr("Handy und Drive haben unterschiedliche Konfigurationen.", "Phone and Drive have different configurations.")
                                     else -> sync.error
                                 },
                                 edit = edit,
@@ -359,7 +359,7 @@ fun LauncherApp(
                         }
                     } else {
                         when (current) {
-                            APPS -> AppsScreen(repository.apps, data, badges, focusSearch, onApp, appMenu) { repository.openStore() }
+                            APPS -> AppsScreen(repository.apps, data, badges, focusSearch, onApp, appMenu, { repository.openStore() }, repository)
                             SETTINGS -> SettingsScreen(
                                 data, repository.apps, sync, server, isDefaultHome,
                                 SettingsActions(
@@ -380,12 +380,12 @@ fun LauncherApp(
                             )
                             CONFIG -> ConfigEditor(layout) {
                                 open(SETTINGS)
-                                hint("Konfiguration übernommen")
+                                hint(tr("Konfiguration übernommen", "Configuration applied"))
                                 sync.onEdit()
                             }
                             LOGIN -> LoginScreen(server, data.homeAssistant.urls) {
                                 open(SETTINGS)
-                                hint("Bei Home Assistant angemeldet")
+                                hint(tr("Bei Home Assistant angemeldet", "Signed in to Home Assistant"))
                             }
                             NOTES -> NotificationsScreen(notifications, repository.apps, data)
                         }
@@ -446,7 +446,7 @@ private class SwipeAction(
 private fun OverflowMenu(entries: List<Pair<String, () -> Unit>>) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        MdiButton("dots-vertical", "Weitere Optionen", { expanded = true })
+        MdiButton("dots-vertical", tr("Weitere Optionen", "More options"), { expanded = true })
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             entries.forEach { (label, action) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; action() })
@@ -477,11 +477,11 @@ private fun Sidebar(
     ) {
         Column(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                MdiButton("menu-open", "Seitenleiste schließen", { onSelect(current) })
+                MdiButton("menu-open", tr("Seitenleiste schließen", "Close sidebar"), { onSelect(current) })
                 // Langer Druck auf den Titel, wie in Home Assistant.
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
-                        .combinedClickable(onClick = {}, onLongClickLabel = "Seitenleiste bearbeiten", onLongClick = onEditSidebar)
+                        .combinedClickable(onClick = {}, onLongClickLabel = tr("Seitenleiste bearbeiten", "Edit sidebar"), onLongClick = onEditSidebar)
                         .padding(start = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) { Text(settings.title, fontSize = 20.sp, color = ha.text, maxLines = 1) }
@@ -490,11 +490,11 @@ private fun Sidebar(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pages.forEach { SidebarItem(it.icon, it.title, current == it.id, onLongClick = { onPageMenu(it.id) }) { onSelect(it.id) } }
                 if (settings.showApps) SidebarItem("apps", "Apps", current == APPS) { onSelect(APPS) }
-                if (settings.showAddPage) SidebarItem("plus", "Seite hinzufügen", false, onClick = onAddPage)
+                if (settings.showAddPage) SidebarItem("plus", tr("Seite hinzufügen", "Add page"), false, onClick = onAddPage)
             }
             HorizontalDivider(color = ha.divider)
-            SidebarItem("cog", "Einstellungen", current == SETTINGS) { onSelect(SETTINGS) }
-            if (settings.showNotifications) SidebarItem("bell", "Benachrichtigungen", current == NOTES, noteCount) { onSelect(NOTES) }
+            SidebarItem("cog", tr("Einstellungen", "Settings"), current == SETTINGS) { onSelect(SETTINGS) }
+            if (settings.showNotifications) SidebarItem("bell", tr("Benachrichtigungen", "Notifications"), current == NOTES, noteCount) { onSelect(NOTES) }
             if (settings.showUser) SidebarItem("account-circle", settings.userName, false) { onSelect(SETTINGS) }
         }
     }

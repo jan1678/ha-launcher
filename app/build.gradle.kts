@@ -20,10 +20,17 @@ android {
         applicationId = "io.github.jan1678.halauncher"
         minSdk = 35
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.12"
+        versionCode = 13
+        versionName = "0.13"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
     buildFeatures { compose = true }
+    // Ungenutzten Code und ungenutzte Ressourcen aus der Release-Fassung entfernen.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+    }
     if (!signing.isEmpty) {
         signingConfigs.create("release") {
             storeFile = File(signing.getProperty("storeFile"))
@@ -35,7 +42,8 @@ android {
     }
     // Nur zum Ausprobieren neben der installierten App: -PidSuffix=.test
     providers.gradleProperty("idSuffix").orNull?.let { suffix ->
-        buildTypes.getByName("release").applicationIdSuffix = suffix
+        buildTypes.configureEach { applicationIdSuffix = suffix }
+        defaultConfig.manifestPlaceholders["appLabel"] = "HA Launcher Test"
     }
 }
 
@@ -50,4 +58,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Auf dem Gerät gehört org.json zu Android, in Unit-Tests nicht.
     testImplementation("org.json:json:20261213")
+}
+
+// Die Tests prüfen die deutschen Texte, unabhängig von der Sprache des Rechners.
+tasks.withType<Test>().configureEach {
+    systemProperty("user.language", "de")
+    systemProperty("user.country", "DE")
 }

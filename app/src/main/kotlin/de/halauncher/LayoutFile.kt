@@ -9,8 +9,11 @@ object LayoutFile {
     /** [widgetIds] enthält Widget-Nummern aus einer alten Datei, je Karten-Kennung. */
     class Decoded(val layout: LayoutData, val version: Int, val widgetIds: Map<String, Int> = emptyMap())
 
-    const val HEADER = "# yaml-language-server: \$schema=./ha-launcher.schema.json\n" +
-        "# HA Launcher. Änderungen in der App schreiben diese Datei neu; eigene Kommentare gehen dabei verloren.\n"
+    val HEADER get() = "# yaml-language-server: \$schema=./ha-launcher.schema.json\n" +
+        tr(
+            "# HA Launcher. Änderungen in der App schreiben diese Datei neu; eigene Kommentare gehen dabei verloren.\n",
+            "# HA Launcher. Changes made in the app rewrite this file; your own comments are lost.\n",
+        )
 
     private val styles = mapOf("icon" to CardStyle.ICON, "tile" to CardStyle.TILE)
     private val themes = ThemeMode.entries.associateBy { it.yaml }
@@ -144,11 +147,11 @@ object LayoutFile {
     ): Decoded {
         val yaml = Yaml.parse(text)
         val version = yaml.entries().firstOrNull { it.first == "version" }?.second?.number()
-            ?: yaml.fail("Das Feld „version“ fehlt")
+            ?: yaml.fail(tr("Das Feld „version“ fehlt", "The field “version” is missing"))
         return when (version) {
             2 -> migrate(yaml, widgetProvider, appRef)
             3 -> decode3(yaml)
-            else -> yaml.fail("Unbekannte Version $version")
+            else -> yaml.fail(tr("Unbekannte Version $version", "Unknown version $version"))
         }
     }
 
@@ -161,12 +164,12 @@ object LayoutFile {
         val pages = pagesNode.list().mapIndexed { p, pageNode ->
             val page = pageNode.fields("id", "title", "icon", "views", "path", "hidden")
             val pageId = page["id"]?.text() ?: "seite-${p + 1}"
-            if (!pageIds.add(pageId)) pageNode.fail("Die Seiten-Kennung „$pageId“ kommt doppelt vor")
+            if (!pageIds.add(pageId)) pageNode.fail(tr("Die Seiten-Kennung „$pageId“ kommt doppelt vor", "The page id “$pageId” appears twice"))
             val hidden = page["hidden"]?.bool() ?: false
             page["path"]?.let { node ->
-                if (page["views"] != null) node.fail("Eine Seite hat entweder „path“ oder „views“")
+                if (page["views"] != null) node.fail(tr("Eine Seite hat entweder „path“ oder „views“", "A page has either “path” or “views”"))
                 val path = node.text()
-                if (!path.startsWith("/") || path.startsWith("//")) node.fail("Der Pfad beginnt mit einem /, z. B. /lovelace/0")
+                if (!path.startsWith("/") || path.startsWith("//")) node.fail(tr("Der Pfad beginnt mit einem /, z. B. /lovelace/0", "The path starts with a /, e.g. /lovelace/0"))
                 return@mapIndexed Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", emptyList(), path, hidden)
             }
             val viewsNode = page.need("views")
@@ -183,10 +186,10 @@ object LayoutFile {
                 }
                 ViewDef(viewId, view.need("title").text(), sections)
             }
-            if (views.isEmpty()) viewsNode.fail("Jede Seite braucht mindestens eine Ansicht")
+            if (views.isEmpty()) viewsNode.fail(tr("Jede Seite braucht mindestens eine Ansicht", "Every page needs at least one view"))
             Page(pageId, page.need("title").text(), page["icon"]?.icon() ?: "view-dashboard", views, hidden = hidden)
         }
-        if (pages.isEmpty()) pagesNode.fail("Es braucht mindestens eine Seite")
+        if (pages.isEmpty()) pagesNode.fail(tr("Es braucht mindestens eine Seite", "At least one page is required"))
 
         val apps = root["apps"]?.entries().orEmpty().associate { (ref, node) ->
             val app = node.fields("name", "icon", "hidden")
@@ -196,18 +199,18 @@ object LayoutFile {
         val ha = root["homeassistant"]?.fields("internal_url", "external_url")
         fun url(name: String) = ha?.get(name)?.let { node ->
             node.text().trim().trimEnd('/').also {
-                if (!url.matches(it)) node.fail("Adresse in der Form http://host:8123 angeben")
+                if (!url.matches(it)) node.fail(tr("Adresse in der Form http://host:8123 angeben", "Enter the address as http://host:8123"))
             }
         }
-        ha?.get("external_url")?.let { if (!it.text().startsWith("https://")) it.fail("external_url muss mit https:// beginnen") }
+        ha?.get("external_url")?.let { if (!it.text().startsWith("https://")) it.fail(tr("external_url muss mit https:// beginnen", "external_url must start with https://")) }
         return Decoded(LayoutData(pages, apps, settings, HaConfig(url("internal_url"), url("external_url"))), 3)
     }
 
     private fun Yaml.icon() = text().removePrefix("mdi:")
 
-    private fun Yaml.entityId() = text().also { if (!entityId.matches(it)) fail("Entität in der Form light.kueche angeben") }
+    private fun Yaml.entityId() = text().also { if (!entityId.matches(it)) fail(tr("Entität in der Form light.kueche angeben", "Enter the entity as light.kitchen")) }
 
-    private fun Yaml.color() = text().also { if (!color.matches(it)) fail("Farben in der Form \"#009ac7\" angeben") }
+    private fun Yaml.color() = text().also { if (!color.matches(it)) fail(tr("Farben in der Form \"#009ac7\" angeben", "Enter colors as \"#009ac7\"")) }
 
     private fun decodeSettings(yaml: Yaml, pageIds: Set<String>): Settings {
         val s = yaml.fields(
@@ -224,10 +227,10 @@ object LayoutFile {
             primaryColor = s["primary_color"]?.color(),
             accentColor = s["accent_color"]?.color(),
             startPage = s["start_page"]?.let { node ->
-                node.text().also { if (it !in pageIds) node.fail("Es gibt keine Seite mit der Kennung „$it“") }
+                node.text().also { if (it !in pageIds) node.fail(tr("Es gibt keine Seite mit der Kennung „$it“", "There is no page with the id “$it”")) }
             },
             iconsPerRow = s["icons_per_row"]?.let { node ->
-                node.number().also { if (it !in listOf(3, 4, 6)) node.fail("Erlaubt sind 3, 4 oder 6") }
+                node.number().also { if (it !in listOf(3, 4, 6)) node.fail(tr("Erlaubt sind 3, 4 oder 6", "Allowed are 3, 4 or 6")) }
             } ?: default.iconsPerRow,
             rowHeight = s["row_height"]?.number(48..80) ?: default.rowHeight,
             badges = s["badges"]?.bool() ?: default.badges,
@@ -243,7 +246,7 @@ object LayoutFile {
 
     private fun decodeCard(node: Yaml, position: String, widgetIds: MutableSet<String>): Card {
         if (node.isText) return Card.App(position, node.text())
-        val type = node.entries().firstOrNull { it.first == "type" }?.second ?: node.fail("Das Feld „type“ fehlt")
+        val type = node.entries().firstOrNull { it.first == "type" }?.second ?: node.fail(tr("Das Feld „type“ fehlt", "The field “type” is missing"))
         return when (type.text()) {
             "app" -> {
                 val f = node.fields("type", "app", "style")
@@ -266,13 +269,13 @@ object LayoutFile {
             "link" -> {
                 val f = node.fields("type", "name", "url", "icon", "style")
                 val url = f.need("url").text()
-                if (!isWebUrl(url)) f.need("url").fail("Adresse mit http:// oder https:// angeben")
+                if (!isWebUrl(url)) f.need("url").fail(tr("Adresse mit http:// oder https:// angeben", "Enter an address with http:// or https://"))
                 Card.Link(position, url, f.need("name").text(), f["icon"]?.icon() ?: "open-in-new", f["style"]?.oneOf(styles) ?: CardStyle.TILE)
             }
             "widget" -> {
                 val f = node.fields("type", "id", "provider", "columns", "rows", "profile")
                 val id = f["id"]?.text() ?: "widget@$position"
-                if (!widgetIds.add(id)) node.fail("Die Widget-Kennung „$id“ kommt doppelt vor")
+                if (!widgetIds.add(id)) node.fail(tr("Die Widget-Kennung „$id“ kommt doppelt vor", "The widget id “$id” appears twice"))
                 Card.Widget(
                     id, f.need("provider").text(), f["columns"]?.number(1..12) ?: 12, f["rows"]?.number(1..9) ?: 3,
                     f["profile"]?.number()?.toLong() ?: 0,
@@ -301,7 +304,7 @@ object LayoutFile {
                 }
                 Card.Entities(position, f["title"]?.text(), rows)
             }
-            else -> type.fail("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities")
+            else -> type.fail(tr("Unbekannter Kartentyp. Erlaubt: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities", "Unknown card type. Allowed: app, folder, shortcut, link, widget, notifications, tile, button, gauge, entities"))
         }
     }
 
@@ -319,7 +322,7 @@ object LayoutFile {
                     val section = sectionNode.fields("id", "title", "icon", "cards")
                     val cards = section["cards"]?.list().orEmpty().mapNotNull { node ->
                         val c = node.entries().toMap()
-                        fun text(name: String) = c[name]?.text() ?: node.fail("Das Feld „$name“ fehlt")
+                        fun text(name: String) = c[name]?.text() ?: node.fail(tr("Das Feld „$name“ fehlt", "The field “$name” is missing"))
                         val id = c["id"]?.text() ?: newId()
                         val style = c["style"]?.oneOf(styles)
                         when (text("type")) {

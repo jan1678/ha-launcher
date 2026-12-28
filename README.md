@@ -14,9 +14,9 @@ Ein Android-Startbildschirm, der sich wie die Oberfläche von [Home Assistant](h
 
 ## Funktionen
 
-- **Apps:** suchen, starten, deinstallieren, umbenennen, Symbol ändern, ausblenden, App-Verknüpfungen
+- **Apps:** suchen, starten, deinstallieren, umbenennen, Symbol ändern, ausblenden, App-Verknüpfungen, privater Bereich
 - **Aufbau:** Seiten, Ansichten und Abschnitte frei anlegen; Seitenleiste sortieren und Seiten ausblenden
-- **Karten:** Apps als Icon oder Kachel, Ordner, Links ins Web; Verschieben per Ziehen
+- **Karten:** Apps als Icon oder Kachel, Ordner, Links ins Web; Verschieben per Ziehen, auch innerhalb von Ordnern; Verknüpfungen und Widgets aus anderen Apps annehmen
 - **Android-Widgets** und **Benachrichtigungen** (Zähler, eigene Seite, Karte für die Startseite)
 - **Home Assistant:** Anmeldung, Karten `tile`, `button`, `entities`, `gauge` mit Live-Zuständen, Dashboards als eigene Seite
 - **Konfiguration:** eine YAML-Datei, in der App bearbeitbar, mit Abgleich über Google Drive
@@ -27,8 +27,8 @@ Frühe Version. Bitte vorher wissen:
 
 - Getestet nur auf einem Pixel 8 mit Android 17. Mindestens nötig ist Android 15.
 - Die nativen Home-Assistant-Karten sind noch nicht vollständig erprobt.
-- Die Oberfläche gibt es nur auf Deutsch.
-- Es fehlen unter anderem: Ziehen innerhalb von Ordnern, Mitscrollen beim Ziehen, von anderen Apps angeheftete Verknüpfungen und Widgets, privater Bereich, archivierte Apps.
+- Die Oberfläche ist deutsch bei deutscher Gerätesprache, sonst englisch.
+- Es fehlt unter anderem: Apps per Ziehen in einen Ordner oder von einem in den anderen schieben.
 
 ## Installieren
 
@@ -82,7 +82,11 @@ Das Anmelde-Token von Home Assistant liegt verschlüsselt (Android-Keystore) auf
 
 ### Wichtig bei `http://`-Adressen
 
-Eine Adresse im Heimnetz mit `http://` überträgt Passwort und Token **unverschlüsselt**. Der Launcher versucht die Adresse im Heimnetz zuerst, auch wenn das Handy in einem fremden WLAN ist. Antwortet dort ein Gerät unter derselben Adresse, kann es das Token abgreifen. Sicherer ist es, nur `external_url` mit `https://` einzutragen.
+Eine Adresse im Heimnetz mit `http://` ist **unverschlüsselt**. Beim Anmelden über diese Adresse geht auch das Passwort unverschlüsselt durchs Netz.
+
+Ist zusätzlich eine `https://`-Adresse eingetragen, verbindet sich der Launcher zuerst darüber und erneuert das Anmelde-Token nur dort. Die `http://`-Adresse ist dann der Ausweichweg; über sie geht höchstens ein kurzlebiges Zugriffstoken (etwa 30 Minuten). Ohne Internet hält die Verbindung im Heimnetz deshalb nur, solange dieses Token gilt.
+
+Nur mit einer `http://`-Adresse geht auch das langlebige Token darüber. In einem fremden WLAN kann es dann ein Gerät abgreifen, das unter derselben Adresse antwortet.
 
 ## Lizenz
 

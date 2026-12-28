@@ -104,6 +104,8 @@ pages:
     path: /dashboard-mobil
 ```
 
+Sind beide Adressen eingetragen, wird zuerst `https` versucht; `http` ist der Ausweichweg.
+
 Angemeldet wird in der App unter Einstellungen → Home Assistant. In der Datei stehen nur die
 Adressen; das Token bleibt verschlüsselt auf dem Gerät. Ändert sich eine Adresse in der Datei,
 musst du dich erneut anmelden, bevor die App das Token dorthin schickt.
@@ -128,6 +130,8 @@ Seite aus (die Startseite bleibt sichtbar). In der App: lange auf den Titel drü
 
 ## Was nicht in der Datei steht
 
+- **Apps aus dem privaten Bereich:** Sie erscheinen nur auf der Seite „Apps“ und werden nie in die Datei
+  geschrieben.
 - **Inhalt von Android-Widgets** (etwa welche Liste ein Widget zeigt): Das speichert die
   jeweilige App. Ein Widget, das neu aus der Datei kommt, richtest du einmal durch Antippen ein.
 - **Android-Berechtigungen** (Startbildschirm, Benachrichtigungszugriff, Widgets erlauben):

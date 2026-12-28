@@ -84,7 +84,7 @@ class LayoutStore(
             Log.e("HaLauncher", "layout.yaml nicht lesbar", e)
             val copy = File(file.parentFile, "layout.defekt-${System.currentTimeMillis()}.yaml")
             file.copyTo(copy)
-            problem = "Die Konfiguration war nicht lesbar und wurde als ${copy.name} gesichert."
+            problem = tr("Die Konfiguration war nicht lesbar und wurde als ${copy.name} gesichert.", "The configuration could not be read and was saved as ${copy.name}.")
             LayoutData.default().also { text = LayoutFile.encode(it) }
         }
     }

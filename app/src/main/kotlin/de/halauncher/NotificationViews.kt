@@ -45,13 +45,13 @@ fun NotificationsScreen(notifications: Notifications, apps: List<AppEntry>, layo
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             HaCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Benachrichtigungszugriff fehlt", fontSize = 18.sp, color = ha.text)
+                    Text(tr("Benachrichtigungszugriff fehlt", "Notification access missing"), fontSize = 18.sp, color = ha.text)
                     Text(
-                        "Damit Zähler und Meldungen erscheinen, muss HA Launcher in den Android-Einstellungen " +
-                            "freigegeben werden. Die Inhalte bleiben auf dem Gerät und werden nicht gespeichert.",
+                        tr("Damit Zähler und Meldungen erscheinen, muss HA Launcher in den Android-Einstellungen ", "For badges and messages to appear, HA Launcher needs to be allowed ") +
+                            tr("freigegeben werden. Die Inhalte bleiben auf dem Gerät und werden nicht gespeichert.", "in the Android settings. The contents stay on the device and are not stored."),
                         color = ha.secondaryText,
                     )
-                    OutlineButton("bell-cog", "Zugriff erlauben") { notifications.openAccessSettings() }
+                    OutlineButton("bell-cog", tr("Zugriff erlauben", "Allow access")) { notifications.openAccessSettings() }
                 }
             }
         }
@@ -61,7 +61,7 @@ fun NotificationsScreen(notifications: Notifications, apps: List<AppEntry>, layo
         Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             MdiIcon("bell-check-outline", size = 48.dp, tint = ha.secondaryText)
             Spacer(Modifier.height(8.dp))
-            Text("Keine Benachrichtigungen", color = ha.secondaryText)
+            Text(tr("Keine Benachrichtigungen", "No notifications"), color = ha.secondaryText)
         }
         return
     }
@@ -72,7 +72,7 @@ fun NotificationsScreen(notifications: Notifications, apps: List<AppEntry>, layo
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (current.any { it.clearable }) item {
-            OutlineButton("notification-clear-all", "Alle entfernen") { notifications.dismissAll() }
+            OutlineButton("notification-clear-all", tr("Alle entfernen", "Clear all")) { notifications.dismissAll() }
         }
         groups.forEach { (owner, notes) ->
             item(key = "head-$owner") {
@@ -82,7 +82,7 @@ fun NotificationsScreen(notifications: Notifications, apps: List<AppEntry>, layo
                     else MdiIcon(if (owner == "ongoing") "autorenew" else "android", size = 24.dp, tint = ha.secondaryText)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (owner == "ongoing") "Laufend" else app?.let(layout::label) ?: notes.first().packageName,
+                        if (owner == "ongoing") tr("Laufend", "Ongoing") else app?.let(layout::label) ?: notes.first().packageName,
                         fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ha.text,
                     )
                 }
@@ -103,7 +103,7 @@ fun NotificationsScreen(notifications: Notifications, apps: List<AppEntry>, layo
     }
 
     replyTo?.let { action ->
-        LauncherDialog(Dialog.Name(action.title.ifEmpty { "Antworten" }, "") { text ->
+        LauncherDialog(Dialog.Name(action.title.ifEmpty { tr("Antworten", "Reply") }, "") { text ->
             if (text.isNotEmpty()) notifications.reply(action, text)
         }) { replyTo = null }
     }
@@ -123,8 +123,8 @@ private fun NoteCard(note: Note, notifications: Notifications, onReply: (NoteAct
                     Text(age(note.time), fontSize = 12.sp, color = ha.secondaryText)
                 }
                 if (note.clearable) {
-                    MdiButton("clock-outline", "Eine Stunde zurückstellen", { notifications.snooze(note) }, ha.secondaryText)
-                    MdiButton("close", "Benachrichtigung entfernen", { notifications.dismiss(note) }, ha.secondaryText)
+                    MdiButton("clock-outline", tr("Eine Stunde zurückstellen", "Snooze for one hour"), { notifications.snooze(note) }, ha.secondaryText)
+                    MdiButton("close", tr("Benachrichtigung entfernen", "Dismiss notification"), { notifications.dismiss(note) }, ha.secondaryText)
                 }
             }
             if (note.actions.isNotEmpty()) {
@@ -154,7 +154,7 @@ fun NotificationsCard(notifications: Notifications, apps: List<AppEntry>, layout
                     MdiIcon("bell-outline", tint = ha.secondaryText)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (notifications.accessGranted) "Keine Benachrichtigungen" else "Benachrichtigungszugriff fehlt",
+                        if (notifications.accessGranted) tr("Keine Benachrichtigungen", "No notifications") else tr("Benachrichtigungszugriff fehlt", "Notification access missing"),
                         color = ha.secondaryText,
                     )
                 }

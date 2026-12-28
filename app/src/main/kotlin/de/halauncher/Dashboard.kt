@@ -6,9 +6,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.toSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,8 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,7 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +66,7 @@ class DashboardActions(
     val hint: (String) -> Unit,
 )
 
-private class DragState {
+internal class DragState {
     var card by mutableStateOf<String?>(null)
     var offset by mutableStateOf(Offset.Zero)
     val bounds = HashMap<String, Rect>()
@@ -99,26 +103,56 @@ fun DashboardView(
     val colors = LocalHaColors.current
     val drag = remember(view.id) { DragState() }
     val empty = view.sections.all { it.cards.isEmpty() }
+    val scroll = rememberScrollState()
+    var viewport = remember { Rect.Zero }
+    val edge = with(LocalDensity.current) { 72.dp.toPx() }
+
+    // Beim Ziehen an den oberen oder unteren Rand scrollt die Ansicht mit.
+    LaunchedEffect(drag.card) {
+        val card = drag.card ?: return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val start = drag.bounds[card]?.center ?: continue
+            if (drag.offset.getDistance() < edge / 4) continue
+            val y = start.y + drag.offset.y
+            val pull = when {
+                y < viewport.top + edge -> (y - viewport.top - edge) / edge
+                y > viewport.bottom - edge -> (y - viewport.bottom + edge) / edge
+                else -> 0f
+            }
+            if (pull != 0f) {
+                // Die Karte bleibt unter dem Finger, obwohl ihr Platz mitwandert.
+                val moved = scroll.scrollBy(pull.coerceIn(-1f, 1f) * edge / 5)
+                drag.offset += Offset(0f, moved)
+            }
+        }
+    }
 
     // Kein Overscroll-Effekt, damit die Wischgeste nach oben ankommt.
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), overscrollEffect = null) {
-        if (showHomeHint) item {
+    // Keine „lazy“-Liste: Die gezogene Karte muss beim Mitscrollen erhalten bleiben.
+    Column(
+        modifier.fillMaxSize()
+            .onGloballyPositioned { viewport = Rect(it.positionInRoot(), it.size.toSize()) }
+            .verticalScroll(scroll, overscrollEffect = null)
+            .padding(12.dp),
+    ) {
+        if (showHomeHint) {
             HaCard(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("HA Launcher ist noch nicht dein Startbildschirm.", color = colors.text)
-                    OutlineButton("home-switch", "Als Startbildschirm festlegen", actions.requestHome)
+                    Text(tr("HA Launcher ist noch nicht dein Startbildschirm.", "HA Launcher is not your home screen yet."), color = colors.text)
+                    OutlineButton("home-switch", tr("Als Startbildschirm festlegen", "Set as home screen"), actions.requestHome)
                 }
             }
         }
-        if (notice != null) item {
+        if (notice != null) {
             HaCard(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(notice, color = colors.accent)
-                    OutlineButton("cog", "Zu den Einstellungen", actions.openSettings)
+                    OutlineButton("cog", tr("Zu den Einstellungen", "Go to settings"), actions.openSettings)
                 }
             }
         }
-        items(view.sections, key = { it.id }) { section ->
+        view.sections.forEach { section -> key(section.id) {
             val holdsDragged = section.cards.any { it.id == drag.card }
             Column(Modifier.zIndex(if (holdsDragged) 1f else 0f).padding(bottom = 20.dp)) {
                 if (section.cards.isNotEmpty() || edit || empty) {
@@ -126,7 +160,7 @@ fun DashboardView(
                         MdiIcon(section.icon, size = 20.dp, tint = colors.secondaryText)
                         Spacer(Modifier.width(8.dp))
                         Text(section.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.text)
-                        if (edit) MdiButton("pencil", "Abschnitt ${section.title} bearbeiten", { actions.editSection(section) }, colors.primary)
+                        if (edit) MdiButton("pencil", tr("Abschnitt ${section.title} bearbeiten", "Edit section ${section.title}"), { actions.editSection(section) }, colors.primary)
                     }
                 }
                 SectionGrid(section.cards.map { span(it, layout.settings.iconsPerRow) }, layout.settings.rowHeight, Modifier.fillMaxWidth()) {
@@ -136,10 +170,10 @@ fun DashboardView(
                         }
                     }
                 }
-                if (edit || empty) OutlineButton("plus", "Karte hinzufügen") { actions.addCard(section) }
+                if (edit || empty) OutlineButton("plus", tr("Karte hinzufügen", "Add card")) { actions.addCard(section) }
             }
-        }
-        if (edit || view.sections.isEmpty()) item { OutlineButton("view-dashboard-outline", "Abschnitt hinzufügen", actions.addSection) }
+        } }
+        if (edit || view.sections.isEmpty()) OutlineButton("view-dashboard-outline", tr("Abschnitt hinzufügen", "Add section"), actions.addSection)
     }
 }
 
@@ -203,7 +237,8 @@ private fun CardSlot(
 
     Box(
         Modifier
-            .onGloballyPositioned { drag.bounds[card.id] = it.boundsInRoot() }
+            // Ungekürzt, damit auch halb aus dem Bild gescrollte Karten richtig liegen.
+            .onGloballyPositioned { drag.bounds[card.id] = Rect(it.positionInRoot(), it.size.toSize()) }
             .zIndex(if (dragged) 1f else 0f)
             .graphicsLayer {
                 if (dragged) {
@@ -220,7 +255,7 @@ private fun CardSlot(
             val click = if (edit) Modifier else Modifier.clip(CardShape)
                 .clickable { actions.open(card) }
                 .then(longPressDrag { currentActions.menu(it) })
-                .semantics { onLongClick("Menü") { currentActions.menu(current); true } }
+                .semantics { onLongClick(tr("Menü", "Menu")) { currentActions.menu(current); true } }
             Box(Modifier.fillMaxSize().then(click)) {
                 if (card is Card.Latest) NotificationsCard(notifications, repository.apps, layout)
                 else if (card is Card.Entity) EntityCard(card, ha, actions.hint)
@@ -233,7 +268,7 @@ private fun CardSlot(
                     Modifier.fillMaxSize().editOutline(true)
                         .then(dragModifier)
                         .pointerInput(card.id) { detectTapGestures { actions.edit(current) } }
-                        .semantics { onClick("Karte bearbeiten") { actions.edit(current); true } },
+                        .semantics { onClick(tr("Karte bearbeiten", "Edit card")) { actions.edit(current); true } },
                 )
             }
         }
@@ -264,7 +299,7 @@ private fun CardContent(
                 image = layout.image(app)
                 detail = "App"
             } else if (edit) {
-                label = "Nicht verfügbar"
+                label = tr("Nicht verfügbar", "Not available")
             } else {
                 return
             }
@@ -282,7 +317,7 @@ private fun CardContent(
             style = card.style
             label = card.label
             image = CardImage(entry?.icon, "open-in-new")
-            detail = "Verknüpfung"
+            detail = tr("Verknüpfung", "Shortcut")
         }
         is Card.Link -> {
             style = card.style

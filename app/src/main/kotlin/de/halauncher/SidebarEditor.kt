@@ -48,7 +48,7 @@ fun SidebarEditor(pages: List<Page>, startPage: String, onSave: (List<Page>) -> 
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Seitenleiste bearbeiten") },
+        title = { Text(tr("Seitenleiste bearbeiten", "Edit sidebar")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 order.forEach { page ->
@@ -62,7 +62,7 @@ fun SidebarEditor(pages: List<Page>, startPage: String, onSave: (List<Page>) -> 
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                Modifier.size(40.dp).semantics { contentDescription = "${page.title} verschieben" }
+                                Modifier.size(40.dp).semantics { contentDescription = tr("${page.title} verschieben", "Move ${page.title}") }
                                     .pointerInput(page.id) {
                                         fun end() {
                                             dragged = null
@@ -93,7 +93,7 @@ fun SidebarEditor(pages: List<Page>, startPage: String, onSave: (List<Page>) -> 
                             MdiIcon(page.icon, tint = tint)
                             Spacer(Modifier.width(16.dp))
                             Text(
-                                if (page.id == startPage) "${page.title} (Startseite)" else page.title,
+                                if (page.id == startPage) tr("${page.title} (Startseite)", "${page.title} (start page)") else page.title,
                                 Modifier.weight(1f), color = tint, maxLines = 1,
                             )
                             if (page.id != startPage) {
@@ -107,10 +107,10 @@ fun SidebarEditor(pages: List<Page>, startPage: String, onSave: (List<Page>) -> 
                         }
                     }
                 }
-                Text("Zum Verschieben am Griff ziehen.", Modifier.padding(top = 8.dp), color = colors.secondaryText)
+                Text(tr("Zum Verschieben am Griff ziehen.", "Drag the handle to reorder."), Modifier.padding(top = 8.dp), color = colors.secondaryText)
             }
         },
-        confirmButton = { TextButton({ onSave(order); onClose() }) { Text("Speichern") } },
-        dismissButton = { TextButton(onClose) { Text("Abbrechen") } },
+        confirmButton = { TextButton({ onSave(order); onClose() }) { Text(tr("Speichern", "Save")) } },
+        dismissButton = { TextButton(onClose) { Text(tr("Abbrechen", "Cancel")) } },
     )
 }

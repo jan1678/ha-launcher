@@ -73,8 +73,8 @@ fun WidgetCell(
                 ) {
                     MdiIcon("widgets-outline", tint = if (provider != null) ha.primary else ha.secondaryText)
                     Text(
-                        if (provider != null) "${provider.loadLabel(context.packageManager)} einrichten"
-                        else "Widget-App nicht installiert: ${entry.provider.substringBefore('/')}",
+                        if (provider != null) tr("${provider.loadLabel(context.packageManager)} einrichten", "Set up ${provider.loadLabel(context.packageManager)}")
+                        else tr("Widget-App nicht installiert: ${entry.provider.substringBefore('/')}", "Widget app not installed: ${entry.provider.substringBefore('/')}"),
                         color = ha.secondaryText, fontSize = 12.sp,
                     )
                 }
@@ -92,16 +92,16 @@ fun WidgetCell(
                 Box(Modifier.fillMaxSize().background(ha.card.copy(alpha = 0.9f)).then(dragModifier).clickable {}, contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Row {
-                            if (entry.rows > Widgets.MIN_ROWS) MdiButton("minus", "Niedriger", { onChange(entry.copy(rows = entry.rows - 1)) })
-                            if (entry.rows < Widgets.MAX_ROWS) MdiButton("plus", "Höher", { onChange(entry.copy(rows = entry.rows + 1)) })
+                            if (entry.rows > Widgets.MIN_ROWS) MdiButton("minus", tr("Niedriger", "Shorter"), { onChange(entry.copy(rows = entry.rows - 1)) })
+                            if (entry.rows < Widgets.MAX_ROWS) MdiButton("plus", tr("Höher", "Taller"), { onChange(entry.copy(rows = entry.rows + 1)) })
                         }
                         Row {
-                            MdiButton("arrow-expand-horizontal", "Halbe oder ganze Breite", { onChange(entry.copy(columns = if (entry.columns == 12) 6 else 12)) })
+                            MdiButton("arrow-expand-horizontal", tr("Halbe oder ganze Breite", "Half or full width"), { onChange(entry.copy(columns = if (entry.columns == 12) 6 else 12)) })
                         }
                         Row {
-                            MdiButton("arrow-left", "Nach vorn", { onShift(-1) })
-                            MdiButton("arrow-right", "Nach hinten", { onShift(1) })
-                            MdiButton("delete-outline", "Widget entfernen", onRemove)
+                            MdiButton("arrow-left", tr("Nach vorn", "Move forward"), { onShift(-1) })
+                            MdiButton("arrow-right", tr("Nach hinten", "Move back"), { onShift(1) })
+                            MdiButton("delete-outline", tr("Widget entfernen", "Remove widget"), onRemove)
                         }
                     }
                 }
@@ -130,7 +130,7 @@ fun WidgetPicker(widgets: Widgets, onPick: (Widgets.Provider) -> Unit) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("${providers.size} Widgets durchsuchen") },
+            placeholder = { Text(tr("${providers.size} Widgets durchsuchen", "Search ${providers.size} widgets")) },
             leadingIcon = { MdiIcon("magnify", tint = ha.secondaryText) },
             singleLine = true,
             shape = CardShape,

@@ -38,7 +38,7 @@ fun HaPicker(placeholder: String, load: suspend () -> List<HaChoice>, onPick: (H
         try {
             all = load()
         } catch (e: IllegalStateException) {
-            error = "Keine Verbindung zu Home Assistant. Melde dich in den Einstellungen an."
+            error = tr("Keine Verbindung zu Home Assistant. Melde dich in den Einstellungen an.", "No connection to Home Assistant. Sign in in the settings.")
         } catch (e: java.io.IOException) {
             error = "Home Assistant: ${e.message}"
         }
@@ -50,7 +50,7 @@ fun HaPicker(placeholder: String, load: suspend () -> List<HaChoice>, onPick: (H
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, singleLine = true, shape = CardShape,
         )
-        Text(error ?: if (all == null) "Wird geladen …" else "", color = colors.secondaryText, modifier = Modifier.padding(8.dp))
+        Text(error ?: if (all == null) tr("Wird geladen …", "Loading …") else "", color = colors.secondaryText, modifier = Modifier.padding(8.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(shown, key = { it.id }) { choice ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(choice) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -82,7 +82,7 @@ fun EntityDetail(ha: HaClient, entity: String, failed: (String) -> Unit) {
     val state = ha.states[entity]
     val colors = LocalHaColors.current
     if (state == null) {
-        SheetMenu(entity) { Text("Kein Zustand verfügbar.", Modifier.padding(24.dp), color = colors.secondaryText) }
+        SheetMenu(entity) { Text(tr("Kein Zustand verfügbar.", "No state available."), Modifier.padding(24.dp), color = colors.secondaryText) }
         return
     }
     val attributes = state.attributes
@@ -100,15 +100,15 @@ fun EntityDetail(ha: HaClient, entity: String, failed: (String) -> Unit) {
             "light" -> {
                 action("power", "Ein-/Ausschalten", "toggle")
                 if (attributes.optJSONArray("supported_color_modes")?.toString() != "[\"onoff\"]") {
-                    ValueSlider("Helligkeit in %", attributes.optDouble("brightness", 0.0).toFloat() / 2.55f, 1f..100f) {
+                    ValueSlider(tr("Helligkeit in %", "Brightness in %"), attributes.optDouble("brightness", 0.0).toFloat() / 2.55f, 1f..100f) {
                         call("turn_on", JSONObject().put("brightness_pct", it.toInt()))
                     }
                 }
             }
             "cover" -> {
-                action("arrow-up", "Öffnen", "open_cover")
-                action("stop", "Anhalten", "stop_cover")
-                action("arrow-down", "Schließen", "close_cover")
+                action("arrow-up", tr("Öffnen", "Open"), "open_cover")
+                action("stop", tr("Anhalten", "Stop"), "stop_cover")
+                action("arrow-down", tr("Schließen", "Close"), "close_cover")
                 if (attributes.has("current_position")) {
                     ValueSlider("Position in %", attributes.optInt("current_position").toFloat(), 0f..100f) {
                         call("set_cover_position", JSONObject().put("position", it.toInt()))
@@ -119,38 +119,38 @@ fun EntityDetail(ha: HaClient, entity: String, failed: (String) -> Unit) {
                 val target = attributes.optDouble("temperature")
                 val step = attributes.optDouble("target_temp_step", 0.5)
                 attributes.opt("current_temperature")?.let {
-                    Text("Gemessen: $it °", Modifier.padding(horizontal = 24.dp), color = colors.secondaryText)
+                    Text(tr("Gemessen: $it °", "Measured: $it °"), Modifier.padding(horizontal = 24.dp), color = colors.secondaryText)
                 }
                 if (!target.isNaN()) {
-                    action("plus", "Wärmer (${target + step} °)", "set_temperature", JSONObject().put("temperature", target + step))
-                    action("minus", "Kühler (${target - step} °)", "set_temperature", JSONObject().put("temperature", target - step))
+                    action("plus", tr("Wärmer (${target + step} °)", "Warmer (${target + step} °)"), "set_temperature", JSONObject().put("temperature", target + step))
+                    action("minus", tr("Kühler (${target - step} °)", "Cooler (${target - step} °)"), "set_temperature", JSONObject().put("temperature", target - step))
                 }
                 val modes = attributes.optJSONArray("hvac_modes")
                 for (i in 0 until (modes?.length() ?: 0)) {
                     val mode = modes!!.getString(i)
-                    action(if (mode == state.state) "radiobox-marked" else "radiobox-blank", "Modus: $mode", "set_hvac_mode", JSONObject().put("hvac_mode", mode))
+                    action(if (mode == state.state) "radiobox-marked" else "radiobox-blank", tr("Modus: $mode", "Mode: $mode"), "set_hvac_mode", JSONObject().put("hvac_mode", mode))
                 }
             }
             "media_player" -> {
                 action("play-pause", "Wiedergabe/Pause", "media_play_pause")
-                action("skip-previous", "Zurück", "media_previous_track")
-                action("skip-next", "Weiter", "media_next_track")
+                action("skip-previous", tr("Zurück", "Previous"), "media_previous_track")
+                action("skip-next", tr("Weiter", "Next"), "media_next_track")
                 action("power", "Ein-/Ausschalten", "toggle")
                 if (attributes.has("volume_level")) {
-                    ValueSlider("Lautstärke in %", attributes.optDouble("volume_level").toFloat() * 100, 0f..100f) {
+                    ValueSlider(tr("Lautstärke in %", "Volume in %"), attributes.optDouble("volume_level").toFloat() * 100, 0f..100f) {
                         call("volume_set", JSONObject().put("volume_level", it / 100.0))
                     }
                 }
             }
             // Schlösser nur hier und mit eindeutiger Aktion; ein Code wird nicht unterstützt.
             "lock" -> {
-                action("lock", "Verriegeln", "lock")
-                action("lock-open-variant", "Entriegeln", "unlock")
+                action("lock", tr("Verriegeln", "Lock"), "lock")
+                action("lock-open-variant", tr("Entriegeln", "Unlock"), "unlock")
             }
             "number", "input_number" -> {
                 val min = attributes.optDouble("min", 0.0).toFloat()
                 val max = attributes.optDouble("max", 100.0).toFloat()
-                if (max > min) ValueSlider("Wert", state.state.toFloatOrNull() ?: min, min..max) {
+                if (max > min) ValueSlider(tr("Wert", "Value"), state.state.toFloatOrNull() ?: min, min..max) {
                     call("set_value", JSONObject().put("value", it.toInt()))
                 }
             }
@@ -162,7 +162,7 @@ fun EntityDetail(ha: HaClient, entity: String, failed: (String) -> Unit) {
                 }
             }
             else -> state.toggle()?.let { (domain, service) ->
-                SheetAction("power", "Ausführen / schalten") { call(service, domain = domain) }
+                SheetAction("power", tr("Ausführen / schalten", "Run / toggle")) { call(service, domain = domain) }
             }
         }
         Text(entity, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = colors.secondaryText, fontSize = 12.sp)

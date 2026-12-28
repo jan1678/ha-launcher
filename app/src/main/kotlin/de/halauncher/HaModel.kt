@@ -85,8 +85,8 @@ data class EntityState(val id: String, val state: String, val attributes: JSONOb
         }
     }
 
-    /** Zustand zum Anzeigen, deutsch und mit Einheit. */
-    fun display(locale: Locale = Locale.GERMANY): String {
+    /** Zustand zum Anzeigen, in der Sprache des Geräts und mit Einheit. */
+    fun display(locale: Locale = Locale.getDefault()): String {
         val unit = attributes.optString("unit_of_measurement")
         state.toDoubleOrNull()?.let { number ->
             val decimals = state.substringAfter('.', "").length.coerceAtMost(2)
@@ -94,25 +94,25 @@ data class EntityState(val id: String, val state: String, val attributes: JSONOb
             return if (unit.isEmpty()) text else "$text $unit"
         }
         return when (state) {
-            "on" -> if (deviceClass in listOf("door", "window", "garage_door", "opening")) "Offen" else if (domain == "binary_sensor" && deviceClass in listOf("motion", "occupancy")) "Erkannt" else "Ein"
-            "off" -> if (deviceClass in listOf("door", "window", "garage_door", "opening")) "Geschlossen" else if (domain == "binary_sensor" && deviceClass in listOf("motion", "occupancy")) "Frei" else "Aus"
-            "open" -> "Offen"
-            "opening" -> "Öffnet"
-            "closed" -> "Geschlossen"
-            "closing" -> "Schließt"
-            "locked" -> "Verriegelt"
-            "unlocked" -> "Entriegelt"
-            "home" -> "Zuhause"
-            "not_home" -> "Abwesend"
-            "playing" -> "Wiedergabe"
-            "paused" -> "Pausiert"
-            "idle" -> "Bereit"
+            "on" -> if (deviceClass in listOf("door", "window", "garage_door", "opening")) tr("Offen", "Open") else if (domain == "binary_sensor" && deviceClass in listOf("motion", "occupancy")) tr("Erkannt", "Detected") else tr("Ein", "On")
+            "off" -> if (deviceClass in listOf("door", "window", "garage_door", "opening")) tr("Geschlossen", "Closed") else if (domain == "binary_sensor" && deviceClass in listOf("motion", "occupancy")) tr("Frei", "Clear") else tr("Aus", "Off")
+            "open" -> tr("Offen", "Open")
+            "opening" -> tr("Öffnet", "Opening")
+            "closed" -> tr("Geschlossen", "Closed")
+            "closing" -> tr("Schließt", "Closing")
+            "locked" -> tr("Verriegelt", "Locked")
+            "unlocked" -> tr("Entriegelt", "Unlocked")
+            "home" -> tr("Zuhause", "Home")
+            "not_home" -> tr("Abwesend", "Away")
+            "playing" -> tr("Wiedergabe", "Playing")
+            "paused" -> tr("Pausiert", "Paused")
+            "idle" -> tr("Bereit", "Idle")
             "standby" -> "Standby"
-            "heat" -> "Heizen"
-            "cool" -> "Kühlen"
-            "auto" -> "Automatik"
-            "unavailable" -> "Nicht verfügbar"
-            "unknown" -> "Unbekannt"
+            "heat" -> tr("Heizen", "Heating")
+            "cool" -> tr("Kühlen", "Cooling")
+            "auto" -> tr("Automatik", "Auto")
+            "unavailable" -> tr("Nicht verfügbar", "Unavailable")
+            "unknown" -> tr("Unbekannt", "Unknown")
             else -> if (domain in listOf("scene", "button", "input_button")) "" else state
         }
     }
